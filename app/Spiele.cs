@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -20,6 +22,7 @@ namespace Thea1200Konfigurator
         public string Name;
         public bool Whd;             // .lha statt Disketten
         public bool Neu;             // ausgewählt, aber noch nicht übernommen
+        public bool Eigen;           // liegt allein in seinem Ordner unter „OMEGA Games“
         public string Basis;         // Pfad ohne Endung für .cfg/.jpg/.m3u
         public string Modell = "";   // A500, A600, A1200, ohne, eigen
         public string Bild;          // Bilddatei neben dem Spiel
@@ -177,22 +180,24 @@ namespace Thea1200Konfigurator
 
         void Sammle(string ordner, List<Spiel> liste, bool eigenerOrdner)
         {
-            var dateien = Directory.GetFiles(ordner).Where(p => !Path.GetFileName(p).StartsWith(".")).ToList();
+            var dateien = Directory.GetFiles(ordner).Where(p => !Path.GetFileName(p).StartsWith(".") && !Path.GetFileName(p).StartsWith("OMEGA Carousel")).ToList();
             var spiele = Erkennung.Gruppiere(dateien.Where(p => Erkennung.Endung(p) == ".adf" || Erkennung.Endung(p) == ".lha"), WhdNamen());
             foreach (var s in spiele)
             {
                 var erste = s.Dateien[0];
                 s.Basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(erste));
-                if (!s.Whd && s.Dateien.Count > 1)
+                s.Eigen = eigenerOrdner && spiele.Count == 1;
+                if (!s.Whd && (s.Dateien.Count > 1 || s.Eigen))
                 {
                     var liste3 = dateien.Where(p => Erkennung.Endung(p) == ".m3u").ToList();
                     var gleich = liste3.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).Equals(s.Name, StringComparison.OrdinalIgnoreCase));
-                    if (gleich == null && eigenerOrdner && spiele.Count == 1) gleich = liste3.FirstOrDefault();
-                    s.Basis = gleich != null ? Path.Combine(ordner, Path.GetFileNameWithoutExtension(gleich)) : Path.Combine(ordner, s.Name);
+                    if (gleich == null && s.Eigen) gleich = liste3.FirstOrDefault();
+                    if (gleich != null) s.Basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(gleich));
+                    else if (s.Dateien.Count > 1) s.Basis = Path.Combine(ordner, s.Name);
                 }
-                if (eigenerOrdner && spiele.Count == 1) s.Name = Path.GetFileName(ordner);
+                if (s.Eigen) s.Name = Path.GetFileName(ordner);
                 s.Bild = new[] { ".jpg", ".png" }.Select(e => s.Basis + e).FirstOrDefault(File.Exists);
-                if (s.Bild == null && eigenerOrdner && spiele.Count == 1)
+                if (s.Bild == null && s.Eigen)
                     s.Bild = dateien.FirstOrDefault(p => Erkennung.Endung(p) == ".jpg" || Erkennung.Endung(p) == ".png");
                 if (!s.Whd)
                 {
@@ -210,24 +215,59 @@ namespace Thea1200Konfigurator
             }
         }
 
-        public int Merke(IEnumerable<string> pfade)
+        static readonly string Entpackt = Path.Combine(Path.GetTempPath(), "THEA1200-Konfigurator-" + Process.GetCurrentProcess().Id);
+
+        /// <summary>Holt die Spiele aus einem ZIP in einen Zwischenordner auf dem PC.</summary>
+        static IEnumerable<string> Entpacke(string zip)
+        {
+            var liste = new List<string>();
+            using (var z = ZipFile.OpenRead(zip))
+                foreach (var e in z.Entries.Where(e => Erkennung.Endung(e.Name) == ".adf" || Erkennung.Endung(e.Name) == ".lha"))
+                {
+                    // Je Datei ein Unterordner im ZIP: gleiche Namen aus verschiedenen Ordnern nicht vermischen.
+                    var ordner = Path.Combine(Entpackt, Path.GetFileName(zip), Erkennung.Sauber(Path.GetDirectoryName(e.FullName)));
+                    Directory.CreateDirectory(ordner);
+                    var ziel = Path.Combine(ordner, e.Name);
+                    e.ExtractToFile(ziel, true);
+                    liste.Add(ziel);
+                }
+            return liste;
+        }
+
+        /// <summary>Entfernt entpackte Dateien, sobald kein wartendes Spiel sie mehr braucht.</summary>
+        public void RaeumeAuf()
+        {
+            if (!Spiele.Any(s => s.Neu) && Directory.Exists(Entpackt)) Directory.Delete(Entpackt, true);
+        }
+
+        public List<Spiel> Merke(IEnumerable<string> pfade)
         {
             var bekannt = new HashSet<string>(Spiele.SelectMany(s => s.Dateien), StringComparer.OrdinalIgnoreCase);
             var dateien = new List<string>();
             foreach (var p in pfade)
                 if (Directory.Exists(p)) dateien.AddRange(Directory.GetFiles(p, "*", SearchOption.AllDirectories));
                 else dateien.Add(p);
+            dateien = dateien.SelectMany(p => Erkennung.Endung(p) == ".zip" ? Entpacke(p) : new[] { p }).ToList();
             var neu = Erkennung.Gruppiere(dateien.Where(p => !bekannt.Contains(p) && (Erkennung.Endung(p) == ".adf" || Erkennung.Endung(p) == ".lha")), WhdNamen());
             foreach (var s in neu) { s.Id = naechste++; s.Neu = true; }
             Spiele.InsertRange(0, neu);
-            return neu.Count;
+            return neu;
+        }
+
+        /// <summary>„AGA“ im Namen sagt auch dem OMEGA Carousel, dass es einen Amiga 1200 nehmen soll.</summary>
+        static string Zielname(Spiel s, string name)
+        {
+            name = Erkennung.Sauber(name);
+            if (name == "") throw new IOException("Der Name fehlt.");
+            if (s.Whd) return name;
+            if (s.Modell == "A1200") return Regex.IsMatch(name, "AGA|1200") ? name : name + " (AGA)";
+            return s.Modell == "A500" || s.Modell == "A600" ? Regex.Replace(name, @"\s*\(AGA\)$", "") : name;
         }
 
         /// <summary>Kopiert ein neues Spiel in seinen eigenen Ordner. Vorhandenes wird nie überschrieben.</summary>
         public void Uebernimm(Spiel s)
         {
-            var name = Erkennung.Sauber(s.Name);
-            if (name == "") throw new IOException("Der Name fehlt.");
+            var name = Zielname(s, s.Name);
             var ordner = Path.Combine(Ziel, name);
             if (Directory.Exists(ordner)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon. Ändere den Namen.");
             // Erst in einen Zwischenordner, damit nach einem Abbruch kein halbes Spiel in der Liste steht.
@@ -240,14 +280,15 @@ namespace Thea1200Konfigurator
                 for (int i = 0; i < s.Dateien.Count; i++)
                 {
                     // WHDLoad-Archive behalten ihren Namen, denn daran erkennt das Gerät das Spiel.
-                    var n = s.Whd ? Path.GetFileName(s.Dateien[i]) : name + (s.Dateien.Count > 1 ? "-" + (i + 1) : "") + ".adf";
+                    // Auch einzelne Disketten heißen „-1“: Eine .adf mit gleichnamiger .cfg zeigt OMEGA Carousel nicht bei den Spielen.
+                    var n = s.Whd ? Path.GetFileName(s.Dateien[i]) : name + "-" + (i + 1) + ".adf";
                     var ziel = Path.Combine(zwischen, n);
                     File.Copy(s.Dateien[i], ziel);
                     File.SetAttributes(ziel, FileAttributes.Normal);
                     neu.Add(Path.Combine(ordner, n));
                 }
                 var basis = s.Whd ? Path.GetFileNameWithoutExtension(neu[0]) : name;
-                if (neu.Count > 1) Text(Path.Combine(zwischen, basis + ".m3u"), string.Join("\n", neu.Select(Path.GetFileName)) + "\n");
+                if (!s.Whd) Text(Path.Combine(zwischen, basis + ".m3u"), Playlist(neu));
                 if (!s.Whd && s.Modell != "ohne") Text(Path.Combine(zwischen, basis + ".cfg"), Konfiguration(s.Modell, neu));
                 if (s.NeuesBild != null) File.WriteAllBytes(Path.Combine(zwischen, basis + ".jpg"), s.NeuesBild);
                 Directory.CreateDirectory(Ziel);
@@ -258,12 +299,71 @@ namespace Thea1200Konfigurator
                 if (s.NeuesBild != null) s.Bild = s.Basis + ".jpg";
                 s.NeuesBild = null;
                 s.Neu = false;
+                s.Eigen = true;
             }
             catch
             {
                 if (Directory.Exists(zwischen)) Directory.Delete(zwischen, true);
                 throw;
             }
+        }
+
+        static string Playlist(List<string> disketten) { return string.Join("\n", disketten.Select(Path.GetFileName)) + "\n"; }
+
+        /// <summary>Solche Spiele zählt OMEGA Carousel als eigene Einrichtung und zeigt sie nicht bei den Spielen.</summary>
+        public static bool Unpassend(Spiel s)
+        {
+            return s.Eigen && !s.Whd && s.Dateien.Any(d => File.Exists(Path.ChangeExtension(d, ".cfg")));
+        }
+
+        /// <summary>Benennt ein Spiel auf dem Stick samt allen zugehörigen Dateien um.</summary>
+        public void Benenne(Spiel s, string neuerName)
+        {
+            if (!s.Eigen) throw new IOException("Umbenennen geht nur bei Spielen im Ordner „" + Ordnername + "“.");
+            var name = Zielname(s, neuerName);
+            string alt = Path.GetDirectoryName(s.Dateien[0]), ordner = Path.Combine(Ziel, name);
+            bool gleich = alt.Equals(ordner, StringComparison.OrdinalIgnoreCase);
+            if (!gleich && Directory.Exists(ordner)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon.");
+            if (!s.Whd)
+            {
+                var basis = Path.Combine(alt, name);
+                var hier = s.Dateien.Select((d, i) => basis + "-" + (i + 1) + ".adf").ToList();
+                var begleiter = new[] { ".m3u", ".cfg", ".jpg", ".png", ".nfo" }.Where(e => File.Exists(s.Basis + e)).ToList();
+                var belegt = hier.Except(s.Dateien, StringComparer.OrdinalIgnoreCase)
+                    .Concat(begleiter.Select(e => basis + e).Where(p => !basis.Equals(s.Basis, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(File.Exists);
+                if (belegt != null) throw new IOException("„" + Path.GetFileName(belegt) + "“ ist im Ordner des Spiels schon vorhanden.");
+                var dort = hier.Select(p => Path.Combine(ordner, Path.GetFileName(p))).ToList();
+
+                // Erst alle auf Zwischennamen, damit sich vertauschte Nummern nicht in die Quere kommen.
+                foreach (var d in s.Dateien) File.Move(d, d + ".teil");
+                for (int i = 0; i < hier.Count; i++) File.Move(s.Dateien[i] + ".teil", hier[i]);
+                foreach (var e in begleiter) if (s.Basis != basis) File.Move(s.Basis + e, basis + e);
+                Text(basis + ".m3u", Playlist(hier));
+                if (File.Exists(basis + ".cfg"))
+                    if (s.Modell == "eigen")
+                    {
+                        // Eigene Einstellungen Byte für Byte erhalten und nur die Pfade anpassen.
+                        var roh = Encoding.GetEncoding(28591);
+                        Func<string, string> pfad = p => roh.GetString(Encoding.UTF8.GetBytes(Geraetepfad(p)));
+                        var t = roh.GetString(File.ReadAllBytes(basis + ".cfg"));
+                        for (int i = 0; i < dort.Count; i++) t = t.Replace(pfad(s.Dateien[i]), pfad(dort[i]));
+                        File.WriteAllBytes(basis + ".cfg", roh.GetBytes(t));
+                    }
+                    else Text(basis + ".cfg", Konfiguration(s.Modell, dort));
+                if (s.Bild != null && Path.ChangeExtension(s.Bild, null) == s.Basis) s.Bild = basis + Path.GetExtension(s.Bild);
+                s.Dateien = hier;
+                s.Basis = basis;
+            }
+            if (alt != ordner)
+            {
+                // Nur Groß-/Kleinschreibung zu ändern geht unter Windows bloß über einen Umweg.
+                if (gleich) { Directory.Move(alt, alt + ".teil"); Directory.Move(alt + ".teil", ordner); }
+                else Directory.Move(alt, ordner);
+            }
+            s.Dateien = s.Dateien.Select(d => Path.Combine(ordner, Path.GetFileName(d))).ToList();
+            s.Basis = Path.Combine(ordner, Path.GetFileName(s.Basis));
+            if (s.Bild != null) s.Bild = Path.Combine(ordner, Path.GetFileName(s.Bild));
+            s.Name = name;
         }
 
         public void SetzeModell(Spiel s, string modell)
@@ -277,6 +377,7 @@ namespace Thea1200Konfigurator
                 else Text(cfg, Konfiguration(modell, s.Dateien));
             }
             s.Modell = modell;
+            if (s.Eigen && Zielname(s, s.Name) != s.Name) Benenne(s, s.Name);
         }
 
         public void SetzeBild(Spiel s, byte[] jpeg)

@@ -7,7 +7,8 @@ Windows-Programm zum Erstellen und Ändern von Konfigurationsdateien (`.cfg` und
 - Vorlagen für AmigaOS 3.9, den Workbench-Modus und ein echtes Diskettenlaufwerk am Greaseweazle
 - Vorhandene Dateien laden und ändern, unbekannte Zeilen bleiben erhalten
 - Prüfung auf typische Fehler, oft mit Knopf zum Beheben
-- Spiele-Bereich: `.adf`- und `.lha`-Dateien auf den Stick kopieren, Disketten automatisch zusammenfassen, je Spiel ein Amiga-Modell wählen und ein Bild dazu speichern
+- Spiele-Bereich: `.adf`-, `.lha`- und ZIP-Dateien oder Ordner hineinziehen und direkt auf den Stick kopieren, Disketten automatisch zusammenfassen, je Spiel ein Amiga-Modell wählen und ein Bild dazu speichern
+- Richtet auf Wunsch das Zusatzmenü [OMEGA Carousel](https://retroshop.hilverda.eu/tools/omega-carousel/) ein, das die Spiele am Gerät mit Bildern zeigt. Es stammt von OMEGAWARE und wird direkt von dort geladen.
 - Überschriebene Dateien werden als `.bak` aufbewahrt
 - Sucht beim Start nach Updates und installiert sie auf Wunsch
 
