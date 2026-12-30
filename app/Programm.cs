@@ -44,7 +44,7 @@ namespace Thea1200Konfigurator
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Aktualisierung.RaeumeAuf();
-            Application.Run(new Fenster(args.Contains("--update")));
+            Application.Run(new Fenster(args.Contains("--update"), args.Where(a => a.StartsWith("--ort=")).Select(a => a.Substring(6)).FirstOrDefault()));
         }
 
         public static Stream Ressource(string name)
@@ -58,14 +58,16 @@ namespace Thea1200Konfigurator
         }
     }
 
-    sealed class Fenster : Form
+    sealed partial class Fenster : Form
     {
         readonly WebView2 ansicht = new WebView2 { Dock = DockStyle.Fill };
         readonly bool sofortAktualisieren;
+        string festerOrt; // --ort=Ordner: statt des Sticks verwenden, etwa zum Testen
         bool darfSchliessen, sucheLaeuft;
 
-        public Fenster(bool sofort)
+        public Fenster(bool sofort, string ort)
         {
+            festerOrt = ort;
             sofortAktualisieren = sofort;
             Text = Programm.Titel;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -125,13 +127,20 @@ namespace Thea1200Konfigurator
         void Sende(object o)
         {
             if (!IsDisposed && ansicht.CoreWebView2 != null)
-                ansicht.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(o));
+                ansicht.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 }.Serialize(o));
         }
 
         async void Nachricht(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             var m = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 }.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
-            switch (m["typ"] as string)
+            var typ = (string)m["typ"];
+            if (typ.StartsWith("spiele."))
+            {
+                var dateien = e.AdditionalObjects;
+                BeginInvoke((Action)(async () => await SpieleNachricht(typ, m, dateien)));
+                return;
+            }
+            switch (typ)
             {
                 case "bereit":
                     Sende(new { typ = "version", version = Programm.VersionText });
@@ -142,12 +151,12 @@ namespace Thea1200Konfigurator
                     break;
                 case "speichern":
                     // Erst die Nachricht abschließen, dann den Dialog öffnen (WebView2 erlaubt keine Dialoge im Ereignis).
-                    BeginInvoke((Action)(() => Speichere((string)m["name"], Convert.FromBase64String((string)m["daten"]))));
+                    BeginInvoke((Action)(() => Speichere((string)m["name"], Convert.FromBase64String((string)m["daten"]), m["ordner"] as string)));
                     break;
             }
         }
 
-        void Speichere(string name, byte[] daten)
+        void Speichere(string name, byte[] daten, string ordner)
         {
             try
             {
@@ -157,14 +166,14 @@ namespace Thea1200Konfigurator
                     d.FileName = name;
                     d.Filter = "Datei für THE A1200 (*" + endung + ")|*" + endung;
                     d.OverwritePrompt = true;
-                    var stick = FindeStick();
+                    var stick = ordner != null && Directory.Exists(ordner) ? ordner : festerOrt ?? FindeStick();
                     if (stick != null) d.InitialDirectory = stick;
                     if (d.ShowDialog(this) != DialogResult.OK)
                     {
                         Sende(new { typ = "gespeichert", ok = false, text = "Nicht gespeichert." });
                         return;
                     }
-                    var sicherung = Schreibe(d.FileName, daten);
+                    var sicherung = Ablage.Schreibe(d.FileName, daten);
                     var text = "„" + Path.GetFileName(d.FileName) + "“ gespeichert.";
                     if (sicherung != null) text += " Die alte Fassung heißt jetzt „" + Path.GetFileName(sicherung) + "“.";
                     if (!string.Equals(Path.GetFileName(d.FileName), name, StringComparison.OrdinalIgnoreCase))
@@ -176,20 +185,6 @@ namespace Thea1200Konfigurator
             {
                 Sende(new { typ = "gespeichert", ok = false, text = "Speichern fehlgeschlagen: " + f.Message });
             }
-        }
-
-        /// <summary>Schreibt die Datei und bewahrt eine vorhandene, andere Fassung als .bak auf.</summary>
-        static string Schreibe(string pfad, byte[] daten)
-        {
-            string sicherung = null;
-            if (File.Exists(pfad) && !File.ReadAllBytes(pfad).SequenceEqual(daten))
-            {
-                int n = 1;
-                do sicherung = pfad + ".bak" + (n == 1 ? "" : n.ToString()); while (File.Exists(sicherung) && ++n > 0);
-                File.Copy(pfad, sicherung);
-            }
-            File.WriteAllBytes(pfad, daten);
-            return sicherung;
         }
 
         static string FindeStick()
@@ -206,7 +201,7 @@ namespace Thea1200Konfigurator
 
         async Task SucheUpdate(bool vonHand)
         {
-            if (sucheLaeuft) return;
+            if (sucheLaeuft || spieleBeschaeftigt) return;
             sucheLaeuft = true;
             try
             {
@@ -248,6 +243,12 @@ namespace Thea1200Konfigurator
 
         async void Schliesse(object sender, FormClosingEventArgs e)
         {
+            if (spieleBeschaeftigt && e.CloseReason != CloseReason.WindowsShutDown)
+            {
+                e.Cancel = true;
+                SpieleMeldung("Warte kurz, bis der laufende Vorgang fertig ist.");
+                return;
+            }
             if (darfSchliessen || ansicht.CoreWebView2 == null || e.CloseReason == CloseReason.WindowsShutDown) return;
             e.Cancel = true;
             if (await Ungespeichert() && MessageBox.Show(this, "Deine Änderungen sind noch nicht gespeichert. Trotzdem beenden?",
