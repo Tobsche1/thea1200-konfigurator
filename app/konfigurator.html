@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE A1200 Konfigurator</title>
+<style>
+:root{--grau:#aaaaaa;--hell:#c9c9c9;--blau:#6688bb;--tisch:#54658a;--weiss:#fff;--schwarz:#000;--dunkel:#5a5a5a;--rot:#8f1414}
+*{box-sizing:border-box}
+body{margin:0;background:var(--tisch);color:var(--schwarz);font:14px/1.5 Verdana,Tahoma,"DejaVu Sans",sans-serif}
+.leiste{background:var(--weiss);border-bottom:2px solid var(--schwarz);padding:5px 14px;display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
+.leiste{align-items:center}.leiste h1{font-size:14px;margin:0}[hidden]{display:none!important}
+.tisch{max-width:1320px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,440px);align-items:start}
+.breit{grid-column:1/-1}
+.rechts{position:sticky;top:16px;display:grid;gap:16px}
+.fenster{background:var(--grau);border:2px solid;border-color:var(--weiss) var(--schwarz) var(--schwarz) var(--weiss)}
+.fenster>h2{margin:0;font-size:14px;background:var(--blau);padding:4px 10px;border-bottom:2px solid var(--schwarz)}
+.inhalt{padding:14px}
+.symbole{display:flex;flex-wrap:wrap;gap:12px}
+button,select,input[type=text],input[type=number],textarea{font:inherit;color:inherit}
+button{background:var(--grau);border:2px solid;border-color:var(--weiss) var(--schwarz) var(--schwarz) var(--weiss);padding:5px 12px;cursor:pointer}
+button:active,.symbol[aria-pressed=true]{border-color:var(--schwarz) var(--weiss) var(--weiss) var(--schwarz);background:var(--blau)}
+button.haupt{background:var(--weiss);font-weight:bold}
+button.haupt:active{background:var(--blau)}
+:focus-visible{outline:3px solid var(--weiss);outline-offset:1px;box-shadow:0 0 0 5px var(--schwarz)}
+.symbol{width:168px;padding:10px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.35}
+.symbol svg{width:48px;height:40px}
+.symbol small{font-size:12px}
+.gruppe{margin:0 0 18px;padding:0;border:0;min-width:0}
+.gruppe:last-child{margin-bottom:0}
+.gruppe legend{font-weight:bold;padding:0;margin-bottom:8px;border-bottom:2px solid var(--schwarz);width:100%}
+.zeile{display:grid;grid-template-columns:180px minmax(0,1fr);gap:2px 14px;margin-bottom:9px;align-items:center}
+.zeile .hilfe{grid-column:2;font-size:12px;max-width:62ch}
+select,input[type=text],input[type=number],textarea{width:100%;background:var(--hell);border:2px solid;border-color:var(--schwarz) var(--weiss) var(--weiss) var(--schwarz);padding:4px 6px}
+input[type=number]{max-width:120px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--blau)}
+input:disabled,select:disabled{color:var(--dunkel)}
+textarea{font:13px/1.45 Consolas,"Courier New",monospace;height:340px;resize:vertical;white-space:pre;overflow:auto}
+.knoepfe{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+ul.pruef{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:46vh;overflow:auto}
+.pruef li{background:var(--hell);border-left:8px solid var(--blau);padding:7px 10px;font-size:13px}
+.pruef li.fehler{border-color:var(--rot)}
+.pruef li.warnung{border-color:#d08a00}
+.pruef li button{display:block;margin-top:6px}
+.meldung{min-height:1.5em;margin:10px 0 0}
+p{margin:0 0 8px;max-width:75ch}
+ol{margin:0;padding-left:22px}
+ol li{margin-bottom:4px}
+.ziehen{outline:4px dashed var(--weiss);outline-offset:-10px}
+@media(max-width:940px){.tisch{grid-template-columns:minmax(0,1fr);padding:10px}.rechts{position:static}}
+@media(max-width:520px){.zeile{grid-template-columns:minmax(0,1fr)}.zeile .hilfe{grid-column:1}.symbol{width:calc(50% - 6px)}}
+</style>
+</head>
+<body>
+<header class="leiste"><h1>THE A1200 Konfigurator</h1><span id="stand"></span><span id="appteil" hidden>Version <span id="version"></span> <button id="update" type="button">Nach Updates suchen</button></span></header>
+<main class="tisch">
+  <section class="fenster breit"><h2>Womit willst du anfangen?</h2><div class="inhalt">
+    <div class="symbole" id="vorlagen"></div>
+    <div class="knoepfe"><button id="laden" type="button">Vorhandene Datei laden…</button><input type="file" id="datei" accept=".cfg,.uae" hidden></div>
+    <p class="meldung">Du kannst eine .cfg- oder .uae-Datei auch einfach in dieses Fenster ziehen.</p>
+  </div></section>
+
+  <section class="fenster"><h2>Einstellungen</h2><form class="inhalt" id="formular" autocomplete="off"></form></section>
+
+  <div class="rechts">
+    <section class="fenster"><h2>Speichern</h2><div class="inhalt">
+      <div class="knoepfe" style="margin-top:0"><button id="speichern" class="haupt" type="button">Speichern</button><button id="adf" type="button">Leere Diskettendatei speichern</button></div>
+      <p class="meldung" id="meldung" role="status"></p>
+      <ol id="schritte"></ol>
+    </div></section>
+    <section class="fenster"><h2 id="pruefTitel">Prüfung</h2><div class="inhalt"><ul class="pruef" id="pruefung"></ul></div></section>
+    <section class="fenster"><h2>Inhalt der Datei</h2><div class="inhalt">
+      <p><label for="text">Hier kannst du auch direkt schreiben. Zeilen, die das Werkzeug nicht kennt, bleiben erhalten.</label></p>
+      <textarea id="text" spellcheck="false" wrap="off"></textarea>
+    </div></section>
+  </div>
+</main>
+
+<script id="vorlagendaten" type="application/json">[{"datei": "OS39-32Bit.cfg", "titel": "AmigaOS 3.9, 32 Bit", "info": "1280×720, über Media Access", "bild": "schirm", "passt": "vhd", "standard": true, "text": "; AmigaOS 3.9 mit Picasso96 (1280x720, 32 Bit), Grafikspeicher 8 MB\n; Gehoert neben OS39-32Bit.vhd ins Hauptverzeichnis des USB-Sticks. DF0 = echtes Amiga-Laufwerk (Laufwerk 0)\namiberry.gfx_auto_crop=true\nchipset=aga\nchipmem_size=4\nfastmem_size=0\nz3mem_size=32\nz3mem_start=0x40000000\nbogomem_size=0\ncpu_model=68020\ncpu_compatible=false\ncpu_24bit_addressing=false\ncachesize=0\nntsc=false\namiberry.open_gui=F10\ngfxcard_hardware_vblank=false\ngfxcard_hardware_sprite=true\ngfxcard_multithread=false\ngfxcard_size=8\ngfxcard_type=ZorroIII\nkickstart_rom_file=/tmp/mnt/usb0/THEA1200/Kickstarts/kick40068.A1200\nfilesystem2=rw,USB:USB:/tmp/mnt/usb0,-128\nnr_floppies=1\nfloppy0type=8\nfloppy0subtype=0\nfloppy0subtypeid=1:Normal\namiberry.drawbridge_driver=1\namiberry.drawbridge_drive_cable=2\namiberry.drawbridge_serial_autodetect=true\namiberry.drawbridge_detect=probe\namiberry.joyport_hotbutton=\njoyport0mode=mousenowheel\njoyportname0=MOUSE0\njoyport0_amiberry_custom_none_dpup=Joy1 Up\njoyport0_amiberry_custom_none_dpdown=Joy1 Down\njoyport0_amiberry_custom_none_dpleft=Joy1 Left\njoyport0_amiberry_custom_none_dpright=Joy1 Right\njoyport0_amiberry_custom_none_y=Joy1 2nd Button/Mouse1 Right Button\njoyport0_amiberry_custom_none_x=Joy1 Fire/Mouse1 Left Button\njoyport0_amiberry_custom_none_a=Joy1 Fire/Mouse1 Left Button\njoyport0_amiberry_custom_none_b=Joy1 Up\njoyport0_amiberry_custom_none_leftshoulder=Joy1 Left\njoyport0_amiberry_custom_none_rightshoulder=Joy1 Right\njoyport0_amiberry_custom_none_guide=\njoyport0_amiberry_custom_hotkey_dpup=\njoyport0_amiberry_custom_hotkey_dpdown=\njoyport0_amiberry_custom_hotkey_dpleft=\njoyport0_amiberry_custom_hotkey_dpright=\njoyport0_amiberry_custom_hotkey_y=\njoyport0_amiberry_custom_hotkey_x=\njoyport0_amiberry_custom_hotkey_a=\njoyport0_amiberry_custom_hotkey_b=\njoyport0_amiberry_custom_hotkey_leftshoulder=\njoyport0_amiberry_custom_hotkey_rightshoulder=\njoyport0_amiberry_custom_hotkey_guide=\njoyport1mode=djoy\njoyportname1=JOY0\njoyport1_amiberry_custom_none_dpup=Joy2 Up\njoyport1_amiberry_custom_none_dpdown=Joy2 Down\njoyport1_amiberry_custom_none_dpleft=Joy2 Left\njoyport1_amiberry_custom_none_dpright=Joy2 Right\njoyport1_amiberry_custom_none_y=L\njoyport1_amiberry_custom_none_x=Space\njoyport1_amiberry_custom_none_a=Joy2 Fire/Mouse2 Left Button\njoyport1_amiberry_custom_none_b=B\njoyport1_amiberry_custom_none_leftshoulder=F5\njoyport1_amiberry_custom_none_rightshoulder=5\njoyport1_amiberry_custom_none_guide=R\njoyport1_amiberry_custom_hotkey_dpup=\njoyport1_amiberry_custom_hotkey_dpdown=\njoyport1_amiberry_custom_hotkey_dpleft=\njoyport1_amiberry_custom_hotkey_dpright=\njoyport1_amiberry_custom_hotkey_y=\njoyport1_amiberry_custom_hotkey_x=\njoyport1_amiberry_custom_hotkey_a=\njoyport1_amiberry_custom_hotkey_b=\njoyport1_amiberry_custom_hotkey_leftshoulder=\njoyport1_amiberry_custom_hotkey_rightshoulder=\njoyport1_amiberry_custom_hotkey_guide=\njoyportname2=JOY1\njoyportname3=JOY2\ninput.mouse_speed=50\nmanhattan.joyport0_is_default=true\nmanhattan.joyport1_is_default=true\nmanhattan.amiga_model=\nmanhattan.cpu_speed=3\n"}, {"datei": "thea1200_system.uae", "titel": "Workbench-Modus", "info": "3.9 nach dem Einschalten", "bild": "schirm", "passt": "vhd", "standard": false, "text": "; AmigaOS 3.9 im Workbench-Modus (Original gesichert unter C:/THEA1200/Original-Workbench)\n;----------------------------------------------------------------------------\n\n;\n; Requires kickstart 40068. Driver won't load with older A1200 kickstart.\n;\nkickstart_rom_file=/usr/share/amiberry/kickstarts/kick40068_A1200.rom\nkickstart_rom_file_id=1483A091,KS ROM v3.1 (A1200)\n\n;\n; Requires fastmem. 2 meg is pretty minimal.\n;\nfastmem_size=8\nz3mem_size=32\nz3mem_start=0x40000000\n\n;\n; Only works with a ZorroIII UAE RTG graphics card. ZorroII locks up and never\n; shows an image. Requires hardware sprite for mouse pointer to appear.\n;\ngfxcard_hardware_vblank=false\ngfxcard_hardware_sprite=true\ngfxcard_multithread=false\ngfxcard_size=8\ngfxcard_type=ZorroIII\n\n; Must use 32bit\n;\ncpu_24bit_addressing=false\nfpu_model=68881\ncpu_model=68020\namiberry.disk_led_gpio=\namiberry.power_led_gpio=\nshow_leds=no\nntsc=false\nwrite_logfile=no\nconfig_description=Manhattan state resume\ninput.joymouse_speed_digital=2\nsound_max_buff=1024\n;\ncycle_exact=false\ncpu_memory_cycle_exact=false\nblitter_cycle_exact=false\ninput.mouse_speed=80\ncpu_throttle=5\n;\n; *** Floppy support\n;\nfloppy_volume=33\nfloppy0=\nfloppy0type=8\nfloppy0subtype=0\nfloppy0subtypeid=1:Normal\nfloppy1=\nfloppy1type=1\nfloppy2=\nfloppy2type=1\nfloppy3=\nfloppy3type=1\nnr_floppies=4\nfloppy_speed=0\namiberry.drawbridge_detect=probe\namiberry.drawbridge_driver=1\namiberry.drawbridge_drive_cable=2\namiberry.drawbridge_serial_autodetect=true\n\n; cdrom enable\namiberry.map_cd_drives=true\ncdimage0=\n\n;\n; *** Controller/Input Configuration\n;\njoyport1mode=djoy\njoyport1autofire=none\njoyportfriendlyname1=0\njoyport1=joy0\njoyportname1=JOY0\njoyport0mode=mousenowheel\njoyport0autofire=none\njoyport0=mouse0\njoyportname0=MOUSE0\njoyport2autofire=none\njoyportfriendlyname2=1\njoyport2=joy1\njoyportname2=JOY1\njoyport3autofire=none\njoyportfriendlyname3=2\njoyport3=joy2\njoyportname3=JOY2\namiberry.ignore_gui=yes\ncpu_cycle_exact=false\n"}, {"datei": "OS39.cfg", "titel": "Festplatte, altes Bild", "info": "ohne Grafikkarte, 4:3", "bild": "platte", "passt": "vhd", "standard": false, "text": "; AmigaOS 3.9 - sichere Startkonfiguration (68020, AGA, 32 MB Fast-RAM, ohne JIT/RTG)\n; Gehoert neben OS39.vhd ins Hauptverzeichnis des USB-Sticks. DF0 = echtes Amiga-Laufwerk (Laufwerk 0)\namiberry.gfx_auto_crop=true\nchipset=aga\nchipmem_size=4\nfastmem_size=0\nz3mem_size=32\nz3mem_start=0x40000000\nbogomem_size=0\ncpu_model=68020\ncpu_compatible=false\ncpu_24bit_addressing=false\ncachesize=0\nntsc=false\namiberry.open_gui=F10\nkickstart_rom_file=/tmp/mnt/usb0/THEA1200/Kickstarts/kick40068.A1200\nfilesystem2=rw,USB:USB:/tmp/mnt/usb0,-128\nnr_floppies=1\nfloppy0type=8\nfloppy0subtype=0\nfloppy0subtypeid=1:Normal\namiberry.drawbridge_driver=1\namiberry.drawbridge_drive_cable=2\namiberry.drawbridge_serial_autodetect=true\namiberry.drawbridge_detect=probe\namiberry.joyport_hotbutton=\njoyport0mode=mousenowheel\njoyportname0=MOUSE0\njoyport0_amiberry_custom_none_dpup=Joy1 Up\njoyport0_amiberry_custom_none_dpdown=Joy1 Down\njoyport0_amiberry_custom_none_dpleft=Joy1 Left\njoyport0_amiberry_custom_none_dpright=Joy1 Right\njoyport0_amiberry_custom_none_y=Joy1 2nd Button/Mouse1 Right Button\njoyport0_amiberry_custom_none_x=Joy1 Fire/Mouse1 Left Button\njoyport0_amiberry_custom_none_a=Joy1 Fire/Mouse1 Left Button\njoyport0_amiberry_custom_none_b=Joy1 Up\njoyport0_amiberry_custom_none_leftshoulder=Joy1 Left\njoyport0_amiberry_custom_none_rightshoulder=Joy1 Right\njoyport0_amiberry_custom_none_guide=\njoyport0_amiberry_custom_hotkey_dpup=\njoyport0_amiberry_custom_hotkey_dpdown=\njoyport0_amiberry_custom_hotkey_dpleft=\njoyport0_amiberry_custom_hotkey_dpright=\njoyport0_amiberry_custom_hotkey_y=\njoyport0_amiberry_custom_hotkey_x=\njoyport0_amiberry_custom_hotkey_a=\njoyport0_amiberry_custom_hotkey_b=\njoyport0_amiberry_custom_hotkey_leftshoulder=\njoyport0_amiberry_custom_hotkey_rightshoulder=\njoyport0_amiberry_custom_hotkey_guide=\njoyport1mode=djoy\njoyportname1=JOY0\njoyport1_amiberry_custom_none_dpup=Joy2 Up\njoyport1_amiberry_custom_none_dpdown=Joy2 Down\njoyport1_amiberry_custom_none_dpleft=Joy2 Left\njoyport1_amiberry_custom_none_dpright=Joy2 Right\njoyport1_amiberry_custom_none_y=L\njoyport1_amiberry_custom_none_x=Space\njoyport1_amiberry_custom_none_a=Joy2 Fire/Mouse2 Left Button\njoyport1_amiberry_custom_none_b=B\njoyport1_amiberry_custom_none_leftshoulder=F5\njoyport1_amiberry_custom_none_rightshoulder=5\njoyport1_amiberry_custom_none_guide=R\njoyport1_amiberry_custom_hotkey_dpup=\njoyport1_amiberry_custom_hotkey_dpdown=\njoyport1_amiberry_custom_hotkey_dpleft=\njoyport1_amiberry_custom_hotkey_dpright=\njoyport1_amiberry_custom_hotkey_y=\njoyport1_amiberry_custom_hotkey_x=\njoyport1_amiberry_custom_hotkey_a=\njoyport1_amiberry_custom_hotkey_b=\njoyport1_amiberry_custom_hotkey_leftshoulder=\njoyport1_amiberry_custom_hotkey_rightshoulder=\njoyport1_amiberry_custom_hotkey_guide=\njoyportname2=JOY1\njoyportname3=JOY2\ninput.mouse_speed=50\nmanhattan.joyport0_is_default=true\nmanhattan.joyport1_is_default=true\nmanhattan.amiga_model=\nmanhattan.cpu_speed=3\n"}, {"datei": "Diskette A500 KS1.3.cfg", "titel": "Diskette Amiga 500", "info": "echtes Laufwerk, Kickstart 1.3", "bild": "disk", "passt": "adf", "standard": false, "text": "; Echte Diskette als DF0, Greaseweazle, Laufwerk 0 (gerades Kabel). Vorlage: github.com/szkrawcz/thea1200-real-floppy\nmanhattan.amiga_model=A500R130\nkickstart_rom_file=/tmp/mnt/usb0/THEA1200/Kickstarts/kick34005.A500\nchipmem_size=1\nbogomem_size=2\nfastmem_size=0\nz3mem_size=0\nnr_floppies=1\nfloppy0=\nfloppy0type=8\nfloppy0subtype=0\nfloppy0subtypeid=1:Normal\nfloppy1=\nfloppy1type=-1\nfloppy_speed=100\namiberry.drawbridge_driver=1\namiberry.drawbridge_drive_cable=2\namiberry.drawbridge_serial_autodetect=true\namiberry.drawbridge_serial_port=\namiberry.drawbridge_detect=probe\nuse_gui=no\namiberry.ignore_gui=no\namiberry.open_gui=F10\njoyport0mode=mousenowheel\njoyportname0=MOUSE0\njoyport1mode=djoy\njoyportname1=JOY0\ninput.mouse_speed=100\n"}, {"datei": "Diskette A1200 KS3.1.cfg", "titel": "Diskette Amiga 1200", "info": "echtes Laufwerk, Kickstart 3.1", "bild": "disk", "passt": "adf", "standard": false, "text": "; Echte Diskette als DF0, Greaseweazle, Laufwerk 0 (gerades Kabel). Vorlage: github.com/szkrawcz/thea1200-real-floppy\nmanhattan.amiga_model=\nchipset=aga\ncpu_model=68020\ncpu_24bit_addressing=true\ncachesize=0\nkickstart_rom_file=/tmp/mnt/usb0/THEA1200/Kickstarts/kick40068.A1200\nchipmem_size=4\nbogomem_size=0\nfastmem_size=0\nz3mem_size=0\nnr_floppies=1\nfloppy0=\nfloppy0type=8\nfloppy0subtype=0\nfloppy0subtypeid=1:Normal\nfloppy1=\nfloppy1type=-1\nfloppy_speed=100\namiberry.drawbridge_driver=1\namiberry.drawbridge_drive_cable=2\namiberry.drawbridge_serial_autodetect=true\namiberry.drawbridge_serial_port=\namiberry.drawbridge_detect=probe\nuse_gui=no\namiberry.ignore_gui=no\namiberry.open_gui=F10\njoyport0mode=mousenowheel\njoyportname0=MOUSE0\njoyport1mode=djoy\njoyportname1=JOY0\ninput.mouse_speed=100\n"}]</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const VORLAGEN=JSON.parse($("vorlagendaten").textContent);
+const KICK="/tmp/mnt/usb0/THEA1200/Kickstarts/";
+const EINGEBAUT="/usr/share/amiberry/kickstarts/kick40068_A1200.rom";
+
+/* ---------- Datei als Zeilenliste: einzige Quelle der Wahrheit ---------- */
+let zeilen=[], ende="\n", art="cfg", passt="vhd", name="", latin=false, geaendert=false;
+const schluessel=z=>{const t=z.trimStart();if(!t||t[0]===";"||t[0]==="#")return null;const i=t.indexOf("=");return i<1?null:t.slice(0,i).trim().toLowerCase()};
+const wert=z=>z.slice(z.indexOf("=")+1).trim();
+const finde=k=>{for(let i=zeilen.length-1;i>=0;i--)if(schluessel(zeilen[i])===k)return i;return -1};
+const hol=k=>{const i=finde(k);return i<0?null:wert(zeilen[i])};
+function weg(k){zeilen=zeilen.filter(z=>schluessel(z)!==k)}
+function setz(k,v){
+  if(v===null){weg(k);return}
+  const i=finde(k);
+  if(i>=0){zeilen[i]=k+"="+v;return}
+  const stamm=k.replace(/[_\d].*$/,"");
+  let p=-1;zeilen.forEach((z,n)=>{const s=schluessel(z);if(s&&s.startsWith(stamm))p=n});
+  if(p<0){p=zeilen.length-1;while(p>=0&&!zeilen[p].trim())p--}
+  zeilen.splice(p+1,0,k+"="+v);
+}
+const ja=v=>["true","yes","1"].includes((v||"").toLowerCase());
+const zahl=k=>{const v=parseInt(hol(k),10);return isNaN(v)?0:v};
+
+/* ---------- Zusammengesetzte Einstellungen ---------- */
+const USB="filesystem2=rw,USB:USB:/tmp/mnt/usb0,-128";
+const istUsb=z=>/^\s*filesystem2=r[wo],USB:/i.test(z);
+const cpu32=()=>setz("cpu_24bit_addressing","false");
+const eigeneWerte=()=>{if(hol("manhattan.amiga_model"))setz("manhattan.amiga_model","")};
+function rtg(mb){
+  ["gfxcard_hardware_vblank","gfxcard_hardware_sprite","gfxcard_multithread","gfxcard_size","gfxcard_type"].forEach(weg);
+  if(mb==="0")return;
+  setz("gfxcard_hardware_vblank","false");setz("gfxcard_hardware_sprite","true");setz("gfxcard_multithread","false");
+  setz("gfxcard_size",mb);setz("gfxcard_type","ZorroIII");cpu32();
+}
+const df0=()=>{const v=hol("floppy0type");if(v===null)return "";const n=+v;return n>=8?"echt":n<0?"aus":"virtuell"};
+function setzDf0(v){
+  if(v==="echt"){
+    setz("floppy0type","8");setz("floppy0subtype","0");setz("floppy0subtypeid","1:Normal");
+    if(zahl("nr_floppies")<1)setz("nr_floppies","1");
+    setz("amiberry.drawbridge_driver","1");
+    if(hol("amiberry.drawbridge_drive_cable")===null)setz("amiberry.drawbridge_drive_cable","2");
+    setz("amiberry.drawbridge_serial_autodetect","true");setz("amiberry.drawbridge_detect","probe");
+  }else{
+    weg("floppy0subtype");weg("floppy0subtypeid");weg("amiberry.drawbridge_drive_cable");
+    setz("floppy0type",v==="aus"?"-1":v===""?null:"0");
+  }
+}
+
+/* ---------- Formular ---------- */
+const O=(...p)=>p.map(x=>[x[0],x[1]]);
+const FELDER=[
+ ["Datei",[
+  {id:"art",t:"Gestartet über",o:O(["cfg","Media Access"],["uae","Workbench-Modus"]),h:"Media Access startet eine Datei deiner Wahl. Der Workbench-Modus kann direkt nach dem Einschalten starten.",
+   g:()=>art,s:v=>{art=v;if(v==="uae"){passt="vhd";name="thea1200_system"}else if(name==="thea1200_system")name="Meine Konfiguration"}},
+  {id:"passt",t:"Gehört zu",o:O(["vhd","Festplatte (.vhd)"],["hdf","Festplatte (.hdf)"],["adf","Diskette (.adf)"]),g:()=>passt,s:v=>{passt=v},aus:()=>art==="uae"},
+  {id:"name",t:"Dateiname",typ:"text",h:"Ohne Endung. Er muss genauso heißen wie die Festplatten- oder Diskettendatei.",g:()=>name,s:v=>{name=v},aus:()=>art==="uae"}]],
+ ["Rechner",[
+  {k:"kickstart_rom_file",t:"Kickstart",o:O([KICK+"kick34005.A500","1.3 (Amiga 500)"],[KICK+"kick33180.A500","1.2 (Amiga 500)"],[KICK+"kick37175.A500","2.04 (Amiga 500+)"],[KICK+"kick37350.A600","2.05 (Amiga 600)"],[KICK+"kick40063.A600","3.1 (Amiga 600)"],[KICK+"kick39106.A1200","3.0 (Amiga 1200)"],[KICK+"kick40068.A1200","3.1 (Amiga 1200) vom Stick"],[EINGEBAUT,"3.1 (Amiga 1200) eingebaut"],[KICK+"kick40068.A4000","3.1 (Amiga 4000)"]),nach:()=>weg("kickstart_rom_file_id")},
+  {k:"chipset",t:"Grafikchip",o:O(["ocs","OCS (Amiga 500)"],["ecs","ECS (Amiga 500+, 600)"],["aga","AGA (Amiga 1200, 4000)"]),nach:eigeneWerte},
+  {k:"cpu_model",t:"Prozessor",o:O(["68000","68000"],["68010","68010"],["68020","68020"],["68030","68030"],["68040","68040"],["68060","68060"]),nach:v=>{eigeneWerte();if(v==="68000"||v==="68010")setz("cpu_24bit_addressing","true")}},
+  {k:"fpu_model",t:"Mathe-Prozessor",o:O(["0","keiner"],["68881","68881"],["68882","68882"],["68040","im 68040"],["68060","im 68060"])},
+  {k:"cpu_24bit_addressing",t:"Adressraum",o:O(["true","24 Bit (alte Spiele)"],["false","32 Bit (Grafikkarte, viel Speicher)"])}]],
+ ["Speicher",[
+  {k:"chipmem_size",t:"Chip-RAM",o:O(["1","512 KB"],["2","1 MB"],["4","2 MB"],["8","4 MB"],["16","8 MB"]),nach:eigeneWerte},
+  {k:"bogomem_size",t:"Zusatz-RAM (A500)",o:O(["0","keins"],["2","512 KB"],["4","1 MB"]),nach:eigeneWerte},
+  {k:"fastmem_size",t:"Fast-RAM",o:O(["0","keins"],["1","1 MB"],["2","2 MB"],["4","4 MB"],["8","8 MB"]),nach:eigeneWerte},
+  {k:"z3mem_size",t:"Zorro-III-RAM",o:O(["0","keins"],["16","16 MB"],["32","32 MB"]),h:"Für AmigaOS 3.9 empfehle ich 32 MB.",nach:v=>{eigeneWerte();if(+v>0)cpu32()}}]],
+ ["Bild",[
+  {id:"rtg",t:"Grafikkarte",o:O(["0","keine (altes Amiga-Bild)"],["4","4 MB, reicht für 1280×720 mit 8 Bit"],["8","8 MB, für 1280×720 mit 32 Bit"]),h:"Die Workbench braucht dazu den passenden Treiber. Bei AmigaOS 3.9 ist das Picasso96 von der CD.",g:()=>hol("gfxcard_size")||"0",s:rtg},
+  {k:"amiberry.gfx_auto_crop",t:"Schwarze Ränder",o:O(["true","automatisch abschneiden"],["false","stehen lassen"])},
+  {k:"ntsc",t:"Bildnorm",o:O(["false","PAL, 50 Hz (Europa)"],["true","NTSC, 60 Hz (USA)"])}]],
+ ["Diskettenlaufwerk DF0",[
+  {id:"df0",t:"Laufwerk",o:O(["","(nicht festgelegt)"],["echt","echtes Laufwerk am Greaseweazle"],["virtuell","nur Diskettendateien"],["aus","kein Laufwerk"]),g:df0,s:setzDf0},
+  {k:"amiberry.drawbridge_drive_cable",t:"Kabel",o:O(["2","gerades Kabel, Laufwerk 0 (Shugart)"],["0","PC-Kabel, Laufwerk A"],["1","PC-Kabel, Laufwerk B"]),aus:()=>df0()!=="echt"},
+  {k:"floppy_speed",t:"Tempo (Dateien)",o:O(["100","original"],["200","doppelt"],["400","vierfach"],["800","achtfach"],["0","so schnell wie möglich"]),h:"Gilt für Diskettendateien. Das echte Laufwerk bleibt so schnell, wie es ist."}]],
+ ["Bedienung",[
+  {k:"input.mouse_speed",t:"Mausgeschwindigkeit",typ:"number",min:10,max:300,h:"100 ist normal, kleiner ist langsamer."},
+  {k:"amiberry.open_gui",t:"Emulator-Menü",o:O(["F10","mit F10"],["F12","mit F12"])},
+  {id:"usb",t:"USB-Stick anzeigen",typ:"check",h:"Der Stick erscheint im Amiga als Laufwerk USB.",g:()=>zeilen.some(istUsb),s:v=>{zeilen=zeilen.filter(z=>!istUsb(z));if(v){let p=zeilen.length-1;while(p>=0&&!zeilen[p].trim())p--;zeilen.splice(p+1,0,USB)}}}]]
+];
+const feldId=f=>"f_"+(f.id||f.k).replace(/\W/g,"_");
+function baueFormular(){
+  for(const [titel,felder] of FELDER){
+    const g=document.createElement("fieldset");g.className="gruppe";
+    const l=document.createElement("legend");l.textContent=titel;g.append(l);
+    for(const f of felder){
+      const z=document.createElement("div");z.className="zeile";
+      const la=document.createElement("label");la.textContent=f.t;la.htmlFor=feldId(f);
+      const e=document.createElement(f.o?"select":"input");e.id=feldId(f);
+      if(!f.o)e.type=f.typ==="check"?"checkbox":f.typ;
+      if(f.min){e.min=f.min;e.max=f.max}
+      z.append(la,e);
+      if(f.h){const h=document.createElement("div");h.className="hilfe";h.id=e.id+"_h";h.textContent=f.h;e.setAttribute("aria-describedby",h.id);z.append(h)}
+      e.addEventListener(f.typ==="text"?"input":"change",()=>{
+        const v=f.typ==="check"?e.checked:e.value;
+        if(f.typ==="number"&&v!==""&&!e.checkValidity()){e.reportValidity();return}
+        if(f.s)f.s(v);else{setz(f.k,v===""?null:v);if(f.nach)f.nach(v)}
+        geaendert=true;zeige(e.id);
+      });
+      g.append(z);
+    }
+    $("formular").append(g);
+  }
+  $("formular").addEventListener("submit",e=>e.preventDefault());
+}
+function fuelle(ausser){
+  for(const [,felder] of FELDER)for(const f of felder){
+    const e=$(feldId(f));let v=f.g?f.g():hol(f.k);
+    e.disabled=!!(f.aus&&f.aus());
+    if(f.typ==="check"){e.checked=v;continue}
+    if(f.o){
+      const opt=f.o.slice();if(!f.g)opt.unshift(["","(nicht festgelegt)"]);
+      if(v===null)v="";
+      if(["true","false"].includes(f.o[0][0])&&v!=="")v=String(ja(v));
+      const treffer=opt.find(o=>o[0].toLowerCase()===v.toLowerCase());
+      if(treffer)v=treffer[0];else opt.push([v,v+" (aus der Datei)"]);
+      e.replaceChildren(...opt.map(o=>new Option(o[1],o[0])));
+    }
+    if(e.id!==ausser||f.o)e.value=v===null?"":v;
+  }
+}
+
+/* ---------- Prüfung ---------- */
+function pruefe(){
+  const p=[],add=(stufe,text,knopf,tun)=>p.push({stufe,text,knopf,tun});
+  const karte=zahl("gfxcard_size"),z3=zahl("z3mem_size"),bit24=hol("cpu_24bit_addressing"),cpu=+(hol("cpu_model")||0),kick=(hol("kickstart_rom_file")||"").toLowerCase(),alt=/kick3[34]\d{3}/.test(kick);
+  const voll=bit24===null||ja(bit24);
+  if(art==="cfg"&&!name.trim())add("fehler","Der Dateiname fehlt.");
+  if(/[\\/:*?"<>|]/.test(name))add("fehler",'Im Dateinamen sind diese Zeichen nicht erlaubt: \\ / : * ? " < > |');
+  if(name!==name.trim()||/\.$/.test(name))add("fehler","Der Dateiname darf nicht mit einem Leerzeichen oder Punkt beginnen oder enden.","Bereinigen",()=>{name=name.trim().replace(/\.+$/,"")});
+  if(/\.(cfg|uae|vhd|hdf|adf)$/i.test(name))add("warnung","Der Dateiname enthält schon eine Endung. Sie wird automatisch angehängt.","Endung entfernen",()=>{name=name.replace(/\.(cfg|uae|vhd|hdf|adf)$/i,"")});
+  if(hol("kickstart_rom_file")===null&&!hol("manhattan.amiga_model"))add("fehler","Es ist kein Kickstart ausgewählt.");
+  if(karte&&voll)add("fehler","Die Grafikkarte braucht den 32-Bit-Adressraum, sonst bleibt das Bild schwarz.","Auf 32 Bit stellen",cpu32);
+  if(z3&&voll)add("fehler","Zorro-III-RAM funktioniert nur mit dem 32-Bit-Adressraum.","Auf 32 Bit stellen",cpu32);
+  if((karte||z3)&&cpu&&cpu<68020)add("fehler","Grafikkarte und Zorro-III-RAM brauchen mindestens einen 68020.","68020 einstellen",()=>{setz("cpu_model","68020");cpu32()});
+  if(karte&&(hol("gfxcard_type")||"").toLowerCase()!=="zorroiii")add("fehler","Auf dem THE A1200 funktioniert nur der Kartentyp ZorroIII. Andere Typen bleiben schwarz.","ZorroIII einstellen",()=>setz("gfxcard_type","ZorroIII"));
+  if(karte&&!ja(hol("gfxcard_hardware_sprite")))add("warnung","Ohne Hardware-Sprite fehlt auf der Grafikkarte der Mauszeiger.","Einschalten",()=>setz("gfxcard_hardware_sprite","true"));
+  if(karte&&karte<8)add("hinweis","Mit "+karte+" MB klappt 1280×720 nur mit 8 oder 16 Bit. Für 32 Bit brauchst du 8 MB.","8 MB einstellen",()=>setz("gfxcard_size","8"));
+  if(karte>8)add("warnung","Mehr als 8 MB Grafikspeicher machen auf dem THE A1200 laut Nutzerberichten Probleme.","8 MB einstellen",()=>setz("gfxcard_size","8"));
+  if(karte&&kick&&!/40068/.test(kick))add("warnung","Der Grafiktreiber der mitgelieferten Workbench braucht Kickstart 3.1 (40.68).");
+  if(z3>32)add("warnung","Mehr als 32 MB Zorro-III-RAM machen laut Nutzerberichten Probleme.","32 MB einstellen",()=>setz("z3mem_size","32"));
+  if(zahl("chipmem_size")>4&&zahl("fastmem_size"))add("warnung","Mehr als 2 MB Chip-RAM und Fast-RAM liegen im selben Adressbereich und schließen sich aus.","Chip-RAM auf 2 MB",()=>setz("chipmem_size","4"));
+  if((hol("chipset")||"").toLowerCase()==="aga"&&hol("chipmem_size")!==null&&zahl("chipmem_size")<4)add("warnung","Ein Amiga mit AGA hat 2 MB Chip-RAM. Mit weniger starten manche Programme nicht.","2 MB einstellen",()=>setz("chipmem_size","4"));
+  if(alt&&(hol("chipset")||"").toLowerCase()==="aga")add("warnung","Kickstart 1.x kennt AGA nicht. Für alte Spiele passt OCS besser.","OCS einstellen",()=>setz("chipset","ocs"));
+  if(cpu>=68040&&art==="cfg")add("warnung","Der "+cpu+" braucht auf der Workbench die passende Datei "+cpu+".library, sonst startet sie nicht richtig. Auf dem THE A1200 ist das noch nicht getestet.");
+  if(art==="uae"&&cpu&&cpu!==68020)add("warnung","Im Workbench-Modus erzwingt das Gerät laut Nutzerberichten immer einen 68020. Ein anderer Prozessor geht nur über Media Access.","68020 einstellen",()=>{setz("cpu_model","68020");if(cpu>=68040)setz("fpu_model","68881");cpu32()});
+  if(art==="uae"&&zahl("fastmem_size")+z3<8)add("warnung","Für AmigaOS 3.9 ist das wenig Speicher. Schubladen und Programme öffnen sich dann eventuell nicht.","8 + 32 MB einstellen",()=>{setz("fastmem_size","8");setz("z3mem_size","32");cpu32()});
+  if(hol("manhattan.amiga_model"))add("hinweis","Das Gerät benutzt das feste Modell „"+hol("manhattan.amiga_model")+"“. Es kann Prozessor und Speicher aus dieser Datei überschreiben.");
+  if(zahl("cachesize")>0)add("hinweis","Der Turbo (JIT) ist eingeschaltet. Auf dem THE A1200 ist das noch nicht getestet.","Ausschalten",()=>setz("cachesize","0"));
+  if(df0()==="echt"){
+    if(hol("amiberry.drawbridge_drive_cable")===null)add("fehler","Die Kabelart fehlt. Ohne diese Zeile findet das Gerät ein Laufwerk am geraden Kabel nicht.","Gerades Kabel einstellen",()=>setz("amiberry.drawbridge_drive_cable","2"));
+    if(hol("nr_floppies")!==null&&zahl("nr_floppies")<1)add("fehler","Es sind 0 Laufwerke eingestellt.","1 Laufwerk einstellen",()=>setz("nr_floppies","1"));
+  }
+  const zaehler={};zeilen.forEach(z=>{const s=schluessel(z);if(s&&!/^(filesystem2|hardfile2|uaehf\d*|input\.)/.test(s))zaehler[s]=(zaehler[s]||0)+1});
+  const doppelt=Object.keys(zaehler).filter(s=>zaehler[s]>1);
+  if(doppelt.length)add("hinweis","Doppelt vorhanden: "+doppelt.join(", ")+". Es gilt jeweils die letzte Zeile.");
+  return p;
+}
+
+/* ---------- Anzeige ---------- */
+const datei=()=>(name.trim()||"ohne Namen")+"."+art;
+function zeige(ausser){
+  fuelle(ausser);
+  if(ausser!=="text")$("text").value=zeilen.join("\n");
+  const p=pruefe(),stufen={fehler:0,warnung:1,hinweis:2};p.sort((a,b)=>stufen[a.stufe]-stufen[b.stufe]);
+  const fehler=p.filter(x=>x.stufe==="fehler").length;
+  $("pruefTitel").textContent=fehler?"Prüfung: "+fehler+" Fehler":"Prüfung";
+  $("pruefung").replaceChildren(...(p.length?p:[{stufe:"hinweis",text:"Keine Probleme gefunden."}]).map(x=>{
+    const li=document.createElement("li");li.className=x.stufe;
+    const b=document.createElement("strong");b.textContent=p.length?{fehler:"Fehler: ",warnung:"Achtung: ",hinweis:"Hinweis: "}[x.stufe]:"";
+    li.append(b,x.text);
+    if(x.knopf){const k=document.createElement("button");k.type="button";k.textContent=x.knopf;k.onclick=()=>{x.tun();geaendert=true;zeige()};li.append(k)}
+    return li}));
+  $("speichern").textContent=datei()+" speichern";
+  $("adf").hidden=!(art==="cfg"&&passt==="adf");
+  $("stand").textContent=datei()+(geaendert?" (noch nicht gespeichert)":"");
+  const s=art==="uae"
+    ?[APP?"Die alte Datei auf dem Stick wird beim Überschreiben automatisch gesichert (.bak).":"Sichere zuerst die alte thea1200_system.uae vom Stick.","Speichere die Datei direkt auf den Stick, nicht in einen Ordner.","Am THE A1200: Options, dann Switch to Workbench mode."]
+    :["Speichere die Datei direkt auf den Stick, nicht in einen Ordner.","Daneben muss „"+(name.trim()||"…")+"."+passt+"“ liegen."+(passt==="adf"?" Für die echte Diskette genügt eine leere Diskettendatei.":""),"Am THE A1200: Media Access öffnen, Eintrag mit A wählen, mit Home starten."];
+  $("schritte").replaceChildren(...s.map(t=>{const li=document.createElement("li");li.textContent=t;return li}));
+}
+function lies(text,dateiname,p){
+  ende=/\r\n/.test(text)?"\r\n":"\n";
+  zeilen=text.replace(/^\ufeff/,"").split(/\r\n|\n|\r/);
+  art=/\.uae$/i.test(dateiname)?"uae":"cfg";name=art==="uae"?"thea1200_system":dateiname.replace(/\.[^.]+$/,"");
+  passt=art==="uae"?"vhd":p||(/disk/i.test(name)?"adf":"vhd");geaendert=false;zeige();
+}
+const darf=()=>!geaendert||confirm("Deine Änderungen sind noch nicht gespeichert. Trotzdem eine andere Datei öffnen?");
+function markiere(n){document.querySelectorAll(".symbol").forEach((b,i)=>b.setAttribute("aria-pressed",i===n))}
+async function oeffne(f){
+  if(!f||!darf())return;
+  if(!/\.(cfg|uae)$/i.test(f.name)||f.size>1e6){$("meldung").textContent="„"+f.name+"“ ist keine Konfigurationsdatei. Wähle eine .cfg oder .uae.";return}
+  const b=await f.arrayBuffer();let t;latin=false;
+  try{t=new TextDecoder("utf-8",{fatal:true}).decode(b)}catch{latin=true;t=new TextDecoder("latin1").decode(b)}
+  markiere(-1);lies(t,f.name);$("meldung").textContent="„"+f.name+"“ geladen.";
+}
+function inhalt(){
+  const t=zeilen.join(ende);
+  if(latin&&[...t].every(c=>c.charCodeAt(0)<256))return new Uint8Array([...t].map(c=>c.charCodeAt(0)));
+  return new TextEncoder().encode(t);
+}
+/* Im Windows-Programm speichert das Programm selbst (Stick finden, alte Datei sichern). */
+const APP=window.chrome&&window.chrome.webview;let antwort=null;
+function sichernApp(daten,n){
+  let s="";for(let i=0;i<daten.length;i+=32768)s+=String.fromCharCode.apply(null,daten.subarray(i,i+32768));
+  return new Promise(ok=>{antwort=ok;APP.postMessage({typ:"speichern",name:n,daten:btoa(s)})});
+}
+if(APP){
+  APP.addEventListener("message",e=>{const m=e.data;
+    if(m.typ==="version"){$("version").textContent=m.version;$("appteil").hidden=false}
+    if(m.typ==="meldung")$("meldung").textContent=m.text;
+    if(m.typ==="gespeichert"){$("meldung").textContent=m.text;if(antwort){antwort(m.ok);antwort=null}}});
+  $("update").onclick=()=>APP.postMessage({typ:"update"});
+}
+async function sichern(daten,n){
+  if(APP)return sichernApp(daten,n);
+  if(window.showSaveFilePicker){
+    try{const h=await showSaveFilePicker({suggestedName:n});const w=await h.createWritable();await w.write(daten);await w.close();$("meldung").textContent="„"+h.name+"“ gespeichert.";return h.name===n||(($("meldung").textContent+=" Achtung: Der Name weicht von „"+n+"“ ab."),true)}
+    catch(e){if(e.name==="AbortError"){$("meldung").textContent="Nicht gespeichert.";return false}}
+  }
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([daten],{type:"application/octet-stream"}));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  $("meldung").textContent="„"+n+"“ liegt in deinen Downloads. Kopiere sie von dort auf den Stick.";return true;
+}
+
+/* ---------- Start ---------- */
+const BILD={
+ disk:'<rect x="6" y="2" width="36" height="36" fill="#6688bb" stroke="#000" stroke-width="2"/><rect x="14" y="2" width="20" height="12" fill="#fff" stroke="#000" stroke-width="2"/><rect x="26" y="4" width="4" height="8"/><rect x="12" y="22" width="24" height="16" fill="#fff" stroke="#000" stroke-width="2"/>',
+ platte:'<path d="M4 20 12 6h24l8 14v14H4z" fill="#fff" stroke="#000" stroke-width="2"/><path d="M4 20h40" stroke="#000" stroke-width="2"/><rect x="9" y="25" width="6" height="4" fill="#6688bb" stroke="#000"/>',
+ schirm:'<rect x="3" y="2" width="42" height="29" fill="#fff" stroke="#000" stroke-width="2"/><rect x="8" y="7" width="32" height="19" fill="#6688bb" stroke="#000" stroke-width="2"/><path d="M16 38h16M24 31v7" stroke="#000" stroke-width="3"/>'};
+function nimm(i){const v=VORLAGEN[i];latin=false;markiere(i);lies(v.text,v.datei,v.passt);$("meldung").textContent=""}
+VORLAGEN.forEach((v,i)=>{
+  const b=document.createElement("button");b.type="button";b.className="symbol";
+  b.innerHTML='<svg viewBox="0 0 48 40" aria-hidden="true">'+BILD[v.bild]+"</svg>";
+  const s=document.createElement("strong"),k=document.createElement("small");s.textContent=v.titel;k.textContent=v.info;b.append(s,k);
+  b.onclick=()=>{if(darf())nimm(i)};$("vorlagen").append(b)});
+baueFormular();nimm(VORLAGEN.findIndex(v=>v.standard));
+$("text").addEventListener("input",e=>{zeilen=e.target.value.split("\n");geaendert=true;zeige("text")});
+$("laden").onclick=()=>$("datei").click();
+$("datei").onchange=e=>{oeffne(e.target.files[0]);e.target.value=""};
+$("speichern").onclick=async()=>{
+  if(pruefe().some(x=>x.stufe==="fehler")){$("meldung").textContent="Behebe zuerst die Fehler unter „Prüfung“.";return}
+  if(await sichern(inhalt(),datei())){geaendert=false;const m=$("meldung").textContent;zeige();$("meldung").textContent=m}};
+if(APP)APP.postMessage({typ:"bereit"});
+$("adf").onclick=()=>{if(name.trim())sichern(new Uint8Array(901120),name.trim()+".adf")};
+addEventListener("dragover",e=>{e.preventDefault();document.body.classList.add("ziehen")});
+addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.classList.remove("ziehen")});
+addEventListener("drop",e=>{e.preventDefault();document.body.classList.remove("ziehen");oeffne(e.dataTransfer.files[0])});
+addEventListener("beforeunload",e=>{if(geaendert)e.preventDefault()});
+</script>
+</body>
+</html>
