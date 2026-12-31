@@ -66,8 +66,8 @@ namespace Thea1200Konfigurator
                     case "spiele.bilddatei": await EigenesBild(s); break;
                     case "spiele.ordner": Process.Start("explorer.exe", "/select,\"" + s.Dateien[0] + "\""); break;
                     case "spiele.cfg":
-                        var cfg = s.Basis + ".cfg";
-                        Sende(new { typ = "spiele.cfg", name = Path.GetFileName(cfg), ordner = Path.GetDirectoryName(cfg), playlist = File.Exists(s.Basis + ".m3u"), text = File.ReadAllText(cfg) });
+                        var cfg = bibliothek.CfgPfad(s);
+                        Sende(new { typ = "spiele.cfg", name = Path.GetFileName(cfg), ordner = Path.GetDirectoryName(cfg), playlist = File.Exists(bibliothek.Start(s) + ".m3u"), text = File.ReadAllText(cfg) });
                         break;
                 }
             }
@@ -184,6 +184,7 @@ namespace Thea1200Konfigurator
                 SpieleMeldung("Lade das Karussell und kopiere es auf den Stick. Das kann ein paar Minuten dauern…");
                 await Karussell.Installiere(bibliothek.Wurzel);
             }
+            Karussell.StelleBildEin(bibliothek.Wurzel);
             foreach (var s in unpassend) await Task.Run(() => bibliothek.Benenne(s, s.Name));
             SendeListe();
             SpieleMeldung("Das Karussell ist eingerichtet." + (unpassend.Count > 0 ? " Angepasst: " + string.Join(", ", unpassend.Select(s => s.Name)) + "." : ""));
@@ -229,7 +230,7 @@ namespace Thea1200Konfigurator
 
         object Daten(Spiel s)
         {
-            return new { id = s.Id, name = s.Name, eigen = s.Eigen, whd = s.Whd, neu = s.Neu, modell = s.Modell, cfg = !s.Neu && File.Exists(s.Basis + ".cfg"),
+            return new { id = s.Id, name = s.Name, eigen = s.Eigen, whd = s.Whd, neu = s.Neu, modell = s.Modell, cfg = bibliothek.CfgPfad(s) != null,
                 dateien = s.Dateien.Select(Path.GetFileName).ToArray() };
         }
 

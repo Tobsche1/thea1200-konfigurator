@@ -41,6 +41,16 @@ namespace Thea1200Konfigurator
             await Task.Run(() => Packe(wurzel, zip));
         }
 
+        /// <summary>
+        /// Schaltet das automatische Zuschneiden ab, das bei manchen Spielen das Bild verschiebt und oben abschneidet.
+        /// Eigene Einstellungen aus dem Menü (F10) bleiben unberührt.
+        /// </summary>
+        public static void StelleBildEin(string wurzel)
+        {
+            var datei = Pfad(wurzel, Ordner + "settings.txt");
+            if (!File.Exists(datei)) File.WriteAllText(datei, "crop 1\n");
+        }
+
         static void Packe(string wurzel, byte[] zip)
         {
             using (var z = new ZipArchive(new MemoryStream(zip)))

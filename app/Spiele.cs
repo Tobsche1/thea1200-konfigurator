@@ -23,7 +23,7 @@ namespace Thea1200Konfigurator
         public bool Whd;             // .lha statt Disketten
         public bool Neu;             // ausgewählt, aber noch nicht übernommen
         public bool Eigen;           // liegt allein in seinem Ordner unter „OMEGA Games“
-        public string Basis;         // Pfad ohne Endung für .cfg/.jpg/.m3u
+        public string Basis;         // Pfad ohne Endung für das Bild neben dem Spiel
         public string Modell = "";   // A500, A600, A1200, ohne, eigen
         public string Bild;          // Bilddatei neben dem Spiel
         public byte[] NeuesBild;     // geladen, aber noch nicht gespeichert
@@ -187,23 +187,23 @@ namespace Thea1200Konfigurator
                 var erste = s.Dateien[0];
                 s.Basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(erste));
                 s.Eigen = eigenerOrdner && spiele.Count == 1;
+                if (s.Eigen) s.Name = Path.GetFileName(ordner);
                 if (!s.Whd && (s.Dateien.Count > 1 || s.Eigen))
                 {
                     var liste3 = dateien.Where(p => Erkennung.Endung(p) == ".m3u").ToList();
                     var gleich = liste3.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).Equals(s.Name, StringComparison.OrdinalIgnoreCase));
                     if (gleich == null && s.Eigen) gleich = liste3.FirstOrDefault();
                     if (gleich != null) s.Basis = Path.Combine(ordner, Path.GetFileNameWithoutExtension(gleich));
-                    else if (s.Dateien.Count > 1) s.Basis = Path.Combine(ordner, s.Name);
+                    else s.Basis = Path.Combine(ordner, s.Name);
                 }
-                if (s.Eigen) s.Name = Path.GetFileName(ordner);
                 s.Bild = new[] { ".jpg", ".png" }.Select(e => s.Basis + e).FirstOrDefault(File.Exists);
                 if (s.Bild == null && s.Eigen)
                     s.Bild = dateien.FirstOrDefault(p => Erkennung.Endung(p) == ".jpg" || Erkennung.Endung(p) == ".png");
                 if (!s.Whd)
                 {
-                    var cfg = s.Basis + ".cfg";
+                    var cfg = CfgPfad(s);
                     s.Modell = "ohne";
-                    if (File.Exists(cfg))
+                    if (cfg != null)
                     {
                         var t = File.ReadAllText(cfg);
                         // Startdateien für das echte Laufwerk sind keine Spiele.
@@ -288,8 +288,6 @@ namespace Thea1200Konfigurator
                     neu.Add(Path.Combine(ordner, n));
                 }
                 var basis = s.Whd ? Path.GetFileNameWithoutExtension(neu[0]) : name;
-                if (!s.Whd) Text(Path.Combine(zwischen, basis + ".m3u"), Playlist(neu));
-                if (!s.Whd && s.Modell != "ohne") Text(Path.Combine(zwischen, basis + ".cfg"), Konfiguration(s.Modell, neu));
                 if (s.NeuesBild != null) File.WriteAllBytes(Path.Combine(zwischen, basis + ".jpg"), s.NeuesBild);
                 Directory.CreateDirectory(Ziel);
                 Directory.Move(zwischen, ordner);
@@ -300,6 +298,7 @@ namespace Thea1200Konfigurator
                 s.NeuesBild = null;
                 s.Neu = false;
                 s.Eigen = true;
+                if (!s.Whd) SchreibeStart(s, s.Modell == "ohne" ? null : Konfiguration(s.Modell, neu));
             }
             catch
             {
@@ -308,12 +307,45 @@ namespace Thea1200Konfigurator
             }
         }
 
-        static string Playlist(List<string> disketten) { return string.Join("\n", disketten.Select(Path.GetFileName)) + "\n"; }
+        /// <summary>
+        /// Pfad ohne Endung für .m3u und .cfg. Beides liegt direkt unter „OMEGA Games“ und nicht im Ordner des Spiels:
+        /// Mit einer .cfg im Ordner zeigt OMEGA Carousel das Spiel ohne Bild und nur mit dem Dateinamen an.
+        /// </summary>
+        public string Start(Spiel s) { return s.Eigen && !s.Whd ? Path.Combine(Ziel, s.Name) : s.Basis; }
 
-        /// <summary>Solche Spiele zählt OMEGA Carousel als eigene Einrichtung und zeigt sie nicht bei den Spielen.</summary>
+        static IEnumerable<string> CfgImOrdner(Spiel s)
+        {
+            return s.Eigen && !s.Whd ? Directory.GetFiles(Path.GetDirectoryName(s.Dateien[0])).Where(p => Erkennung.Endung(p) == ".cfg") : new string[0];
+        }
+
+        /// <summary>Die geltende Konfiguration oder null. Bis Version 1.2.0 lag sie im Ordner des Spiels.</summary>
+        public string CfgPfad(Spiel s)
+        {
+            if (s.Neu) return null;
+            var cfg = Start(s) + ".cfg";
+            return File.Exists(cfg) ? cfg : CfgImOrdner(s).FirstOrDefault();
+        }
+
+        void SchreibeStart(Spiel s, string cfg)
+        {
+            var zeilen = s.Dateien.Select(d => s.Name + "/" + Path.GetFileName(d));
+            Schreibe(Start(s) + ".m3u", string.Join("\n", zeilen) + "\n");
+            if (cfg != null) Schreibe(Start(s) + ".cfg", cfg);
+        }
+
+        static string LiesText(string pfad)
+        {
+            var b = File.ReadAllBytes(pfad);
+            try { return new UTF8Encoding(false, true).GetString(b); }
+            catch (DecoderFallbackException) { return Encoding.GetEncoding(1252).GetString(b); }
+        }
+
+        static void Schreibe(string pfad, string t) { Ablage.Schreibe(pfad, new UTF8Encoding(false).GetBytes(t)); }
+
+        /// <summary>Ablage bis Version 1.2.0, bei der OMEGA Carousel kein Bild zeigt.</summary>
         public static bool Unpassend(Spiel s)
         {
-            return s.Eigen && !s.Whd && s.Dateien.Any(d => File.Exists(Path.ChangeExtension(d, ".cfg")));
+            return CfgImOrdner(s).Any();
         }
 
         /// <summary>Benennt ein Spiel auf dem Stick samt allen zugehörigen Dateien um.</summary>
@@ -324,32 +356,33 @@ namespace Thea1200Konfigurator
             string alt = Path.GetDirectoryName(s.Dateien[0]), ordner = Path.Combine(Ziel, name);
             bool gleich = alt.Equals(ordner, StringComparison.OrdinalIgnoreCase);
             if (!gleich && Directory.Exists(ordner)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon.");
+            string cfg = null;
+            var weg = new List<string>();
             if (!s.Whd)
             {
                 var basis = Path.Combine(alt, name);
                 var hier = s.Dateien.Select((d, i) => basis + "-" + (i + 1) + ".adf").ToList();
-                var begleiter = new[] { ".m3u", ".cfg", ".jpg", ".png", ".nfo" }.Where(e => File.Exists(s.Basis + e)).ToList();
+                var begleiter = new[] { ".jpg", ".png", ".nfo" }.Where(e => File.Exists(s.Basis + e)).ToList();
                 var belegt = hier.Except(s.Dateien, StringComparer.OrdinalIgnoreCase)
                     .Concat(begleiter.Select(e => basis + e).Where(p => !basis.Equals(s.Basis, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(File.Exists);
                 if (belegt != null) throw new IOException("„" + Path.GetFileName(belegt) + "“ ist im Ordner des Spiels schon vorhanden.");
                 var dort = hier.Select(p => Path.Combine(ordner, Path.GetFileName(p))).ToList();
 
+                if (s.Modell == "eigen")
+                {
+                    // Eigene Einstellungen erhalten und nur die Pfade anpassen.
+                    cfg = LiesText(CfgPfad(s));
+                    for (int i = 0; i < dort.Count; i++) cfg = cfg.Replace(Geraetepfad(s.Dateien[i]), Geraetepfad(dort[i]));
+                }
+                else if (s.Modell != "ohne") cfg = Konfiguration(s.Modell, dort);
+                // Danach überflüssig: die bisherige Playlist und Konfiguration.
+                weg.AddRange(new[] { Start(s) + ".cfg", Start(s) + ".m3u" }.Where(File.Exists));
+                if (Unpassend(s)) weg.AddRange(Directory.GetFiles(alt).Where(p => Erkennung.Endung(p) == ".cfg" || Erkennung.Endung(p) == ".m3u").Select(p => Path.Combine(ordner, Path.GetFileName(p))));
+
                 // Erst alle auf Zwischennamen, damit sich vertauschte Nummern nicht in die Quere kommen.
                 foreach (var d in s.Dateien) File.Move(d, d + ".teil");
                 for (int i = 0; i < hier.Count; i++) File.Move(s.Dateien[i] + ".teil", hier[i]);
                 foreach (var e in begleiter) if (s.Basis != basis) File.Move(s.Basis + e, basis + e);
-                Text(basis + ".m3u", Playlist(hier));
-                if (File.Exists(basis + ".cfg"))
-                    if (s.Modell == "eigen")
-                    {
-                        // Eigene Einstellungen Byte für Byte erhalten und nur die Pfade anpassen.
-                        var roh = Encoding.GetEncoding(28591);
-                        Func<string, string> pfad = p => roh.GetString(Encoding.UTF8.GetBytes(Geraetepfad(p)));
-                        var t = roh.GetString(File.ReadAllBytes(basis + ".cfg"));
-                        for (int i = 0; i < dort.Count; i++) t = t.Replace(pfad(s.Dateien[i]), pfad(dort[i]));
-                        File.WriteAllBytes(basis + ".cfg", roh.GetBytes(t));
-                    }
-                    else Text(basis + ".cfg", Konfiguration(s.Modell, dort));
                 if (s.Bild != null && Path.ChangeExtension(s.Bild, null) == s.Basis) s.Bild = basis + Path.GetExtension(s.Bild);
                 s.Dateien = hier;
                 s.Basis = basis;
@@ -364,20 +397,23 @@ namespace Thea1200Konfigurator
             s.Basis = Path.Combine(ordner, Path.GetFileName(s.Basis));
             if (s.Bild != null) s.Bild = Path.Combine(ordner, Path.GetFileName(s.Bild));
             s.Name = name;
+            if (s.Whd) return;
+            // Gleicher Name in anderer Schreibweise: vorher löschen, sonst behielte Windows die alte.
+            foreach (var p in weg.Where(p => Path.ChangeExtension(p, null).Equals(Start(s), StringComparison.OrdinalIgnoreCase))) File.Delete(p);
+            SchreibeStart(s, cfg);
+            foreach (var p in weg.Where(p => !Path.ChangeExtension(p, null).Equals(Start(s), StringComparison.OrdinalIgnoreCase))) File.Delete(p);
         }
 
         public void SetzeModell(Spiel s, string modell)
         {
-            if (!s.Neu)
-            {
-                var cfg = s.Basis + ".cfg";
-                // Nur selbst bearbeitete Einstellungen aufbewahren, die eigenen lassen sich jederzeit neu erzeugen.
-                if (s.Modell == "eigen" && File.Exists(cfg)) Ablage.Sichere(cfg);
-                if (modell == "ohne") File.Delete(cfg);
-                else Text(cfg, Konfiguration(modell, s.Dateien));
-            }
+            var cfg = CfgPfad(s);
+            // Nur selbst bearbeitete Einstellungen aufbewahren, die eigenen lassen sich jederzeit neu erzeugen.
+            if (cfg != null && s.Modell == "eigen" && modell != "eigen") Ablage.Sichere(cfg);
             s.Modell = modell;
-            if (s.Eigen && Zielname(s, s.Name) != s.Name) Benenne(s, s.Name);
+            if (s.Neu) return;
+            if (s.Eigen) Benenne(s, s.Name);
+            else if (modell == "ohne") File.Delete(s.Basis + ".cfg");
+            else Text(s.Basis + ".cfg", Konfiguration(modell, s.Dateien));
         }
 
         public void SetzeBild(Spiel s, byte[] jpeg)
