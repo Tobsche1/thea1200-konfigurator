@@ -8,7 +8,7 @@ Windows-Programm zum Erstellen und Ändern von Konfigurationsdateien (`.cfg` und
 - Vorhandene Dateien laden und ändern, unbekannte Zeilen bleiben erhalten
 - Prüfung auf typische Fehler, oft mit Knopf zum Beheben
 - Spiele-Bereich: `.adf`-, `.lha`- und ZIP-Dateien oder Ordner hineinziehen und direkt auf den Stick kopieren, Disketten automatisch zusammenfassen, je Spiel ein Amiga-Modell wählen und ein Bild dazu speichern
-- Richtet auf Wunsch das Zusatzmenü [OMEGA Carousel](https://retroshop.hilverda.eu/tools/omega-carousel/) ein, das die Spiele am Gerät mit Bildern zeigt. Es stammt von OMEGAWARE und wird direkt von dort geladen.
+- Legt Spiele so ab, dass Media Access sie mit den passenden Einstellungen startet: `OMEGA Games/<Name>.m3u`, die Disketten darunter in `OMEGA Games/Disketten/<Name>/`. Spiele aus älteren Versionen zieht „Spiele anpassen“ um.
 - Überschriebene Dateien werden als `.bak` aufbewahrt
 - Sucht beim Start nach Updates und installiert sie auf Wunsch
 

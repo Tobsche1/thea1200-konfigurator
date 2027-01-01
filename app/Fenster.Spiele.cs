@@ -47,7 +47,7 @@ namespace Thea1200Konfigurator
                         else { await Task.Run(() => bibliothek.Benenne(s, (string)m["name"])); SpieleMeldung("Umbenannt in „" + s.Name + "“."); }
                         SendeSpiel(s);
                         break;
-                    case "spiele.karussell": await RichteKarussellEin(); break;
+                    case "spiele.anpassen": await PasseAn(); break;
                     case "spiele.modell":
                         var modell = (string)m["modell"];
                         await Task.Run(() => bibliothek.SetzeModell(s, modell));
@@ -67,7 +67,7 @@ namespace Thea1200Konfigurator
                     case "spiele.ordner": Process.Start("explorer.exe", "/select,\"" + s.Dateien[0] + "\""); break;
                     case "spiele.cfg":
                         var cfg = bibliothek.CfgPfad(s);
-                        Sende(new { typ = "spiele.cfg", name = Path.GetFileName(cfg), ordner = Path.GetDirectoryName(cfg), playlist = File.Exists(bibliothek.Start(s) + ".m3u"), text = File.ReadAllText(cfg) });
+                        Sende(new { typ = "spiele.cfg", name = Path.GetFileName(cfg), ordner = Path.GetDirectoryName(cfg), text = File.ReadAllText(cfg) });
                         break;
                 }
             }
@@ -171,23 +171,16 @@ namespace Thea1200Konfigurator
             return gefunden + " von " + spiele.Count + (spiele.Count == 1 ? " Bild" : " Bildern") + " gefunden." + (gefunden < spiele.Count ? " Klicke das Spiel an, um selbst ein Bild zu suchen." : "");
         }
 
-        async Task RichteKarussellEin()
+        /// <summary>Zieht Spiele aus der Ablage älterer Versionen um. Ein Fehler bei einem Spiel hält die anderen nicht auf.</summary>
+        async Task PasseAn()
         {
-            var unpassend = bibliothek.Spiele.Where(Bibliothek.Unpassend).ToList();
-            if (!Karussell.Vorhanden(bibliothek.Wurzel))
-            {
-                if (MessageBox.Show(this, "„OMEGA Carousel“ ist ein kostenloses Zusatzmenü eines anderen Entwicklers. Es zeigt deine Spiele mit Bildern.\n\n"
-                    + "• Es ist noch eine Beta (0.9.4) und läuft mit vollen Rechten auf dem THE A1200. Benutzung auf eigene Gefahr.\n"
-                    + "• Es wird von retroshop.hilverda.eu geladen (20 MB) und nach " + bibliothek.Wurzel + " kopiert.\n"
-                    + "• Vorhandene Dateien werden nicht ersetzt. Dein Workbench-Start bleibt, wie er ist.\n\nJetzt laden und einrichten?",
-                    Programm.Titel, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) { SpieleMeldung("Karussell nicht eingerichtet."); return; }
-                SpieleMeldung("Lade das Karussell und kopiere es auf den Stick. Das kann ein paar Minuten dauern…");
-                await Karussell.Installiere(bibliothek.Wurzel);
-            }
-            Karussell.StelleBildEin(bibliothek.Wurzel);
-            foreach (var s in unpassend) await Task.Run(() => bibliothek.Benenne(s, s.Name));
+            var fertig = new List<string>();
+            var fehler = new List<string>();
+            foreach (var s in bibliothek.Spiele.Where(bibliothek.Unpassend).ToList())
+                try { await Task.Run(() => bibliothek.Benenne(s, s.Name)); fertig.Add(s.Name); }
+                catch (Exception f) when (f is IOException || f is UnauthorizedAccessException) { fehler.Add(s.Name + ": " + f.Message); }
             SendeListe();
-            SpieleMeldung("Das Karussell ist eingerichtet." + (unpassend.Count > 0 ? " Angepasst: " + string.Join(", ", unpassend.Select(s => s.Name)) + "." : ""));
+            SpieleMeldung((fertig.Count > 0 ? "Angepasst: " + string.Join(", ", fertig) + "." : "") + (fehler.Count > 0 ? " Nicht angepasst: " + string.Join(" ", fehler) : ""));
         }
 
         async Task SucheBilder(Spiel s, string text)
@@ -238,7 +231,7 @@ namespace Thea1200Konfigurator
 
         void SendeListe()
         {
-            Sende(new { typ = "spiele.liste", ort = bibliothek.Wurzel, karussell = Karussell.Vorhanden(bibliothek.Wurzel), anpassen = bibliothek.Spiele.Count(Bibliothek.Unpassend), spiele = bibliothek.Spiele.Select(Daten).ToArray() });
+            Sende(new { typ = "spiele.liste", ort = bibliothek.Wurzel, anpassen = bibliothek.Spiele.Count(bibliothek.Unpassend), spiele = bibliothek.Spiele.Select(Daten).ToArray() });
         }
     }
 }

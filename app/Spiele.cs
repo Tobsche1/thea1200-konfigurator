@@ -24,7 +24,7 @@ namespace Thea1200Konfigurator
         public bool Neu;             // ausgewählt, aber noch nicht übernommen
         public bool Eigen;           // liegt allein in seinem Ordner unter „OMEGA Games“
         public string Basis;         // Pfad ohne Endung für das Bild neben dem Spiel
-        public string Modell = "";   // A500, A600, A1200, ohne, eigen
+        public string Modell = "";   // A500, A600, A1200, A1200V, ohne, eigen
         public string Bild;          // Bilddatei neben dem Spiel
         public byte[] NeuesBild;     // geladen, aber noch nicht gespeichert
         public List<string> Dateien = new List<string>();
@@ -133,8 +133,10 @@ namespace Thea1200Konfigurator
     /// <summary>Die Spiele auf dem Stick.</summary>
     sealed class Bibliothek
     {
-        // Diesen Ordner versteht auch das Zusatzmenü „OMEGA Carousel“.
         public const string Ordnername = "OMEGA Games";
+        // Media Access zeigt keine Endungen. Lägen die Ordner neben den Playlists, sähe beides gleich aus.
+        const string Unterordner = "Disketten";
+        static readonly string[] Modelle = { "A500", "A600", "A1200", "A1200V" };
         public readonly string Wurzel;
         public List<Spiel> Spiele = new List<Spiel>();
         int naechste = 1;
@@ -142,6 +144,7 @@ namespace Thea1200Konfigurator
 
         public Bibliothek(string wurzel) { Wurzel = wurzel; }
         string Ziel { get { return Path.Combine(Wurzel, Ordnername); } }
+        string Disketten { get { return Path.Combine(Ziel, Unterordner); } }
 
         public Spiel Finde(int id) { return Spiele.First(s => s.Id == id); }
 
@@ -167,7 +170,12 @@ namespace Thea1200Konfigurator
             if (Directory.Exists(Ziel))
             {
                 Sammle(Ziel, gefunden, false);
-                foreach (var o in Directory.GetDirectories(Ziel)) Sammle(o, gefunden, true);
+                foreach (var o in Directory.GetDirectories(Ziel).Where(o => !Gleich(o, Disketten))) Sammle(o, gefunden, true);
+            }
+            if (Directory.Exists(Disketten))
+            {
+                Sammle(Disketten, gefunden, false);
+                foreach (var o in Directory.GetDirectories(Disketten)) Sammle(o, gefunden, true);
             }
             foreach (var s in gefunden)
             {
@@ -205,10 +213,10 @@ namespace Thea1200Konfigurator
                     s.Modell = "ohne";
                     if (cfg != null)
                     {
-                        var t = File.ReadAllText(cfg);
+                        var t = LiesText(cfg);
                         // Startdateien für das echte Laufwerk sind keine Spiele.
                         if (Regex.IsMatch(t, @"^floppy0type=([89]|\d\d)", RegexOptions.Multiline)) continue;
-                        s.Modell = new[] { "A500", "A600", "A1200" }.FirstOrDefault(m => Konfiguration(m, s.Dateien) == t) ?? "eigen";
+                        s.Modell = ErkenneModell(t, s.Dateien) ?? "eigen";
                     }
                 }
                 liste.Add(s);
@@ -254,13 +262,15 @@ namespace Thea1200Konfigurator
             return neu;
         }
 
-        /// <summary>„AGA“ im Namen sagt auch dem OMEGA Carousel, dass es einen Amiga 1200 nehmen soll.</summary>
+        static bool Gleich(string a, string b) { return a.Equals(b, StringComparison.OrdinalIgnoreCase); }
+
+        /// <summary>Hängt bei Amiga-1200-Spielen „(AGA)“ an den Namen.</summary>
         static string Zielname(Spiel s, string name)
         {
             name = Erkennung.Sauber(name);
             if (name == "") throw new IOException("Der Name fehlt.");
             if (s.Whd) return name;
-            if (s.Modell == "A1200") return Regex.IsMatch(name, "AGA|1200") ? name : name + " (AGA)";
+            if (s.Modell.StartsWith("A1200")) return Regex.IsMatch(name, "AGA|1200") ? name : name + " (AGA)";
             return s.Modell == "A500" || s.Modell == "A600" ? Regex.Replace(name, @"\s*\(AGA\)$", "") : name;
         }
 
@@ -268,8 +278,8 @@ namespace Thea1200Konfigurator
         public void Uebernimm(Spiel s)
         {
             var name = Zielname(s, s.Name);
-            var ordner = Path.Combine(Ziel, name);
-            if (Directory.Exists(ordner)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon. Ändere den Namen.");
+            var ordner = Path.Combine(s.Whd ? Ziel : Disketten, name);
+            if (Belegt(name, null)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon. Ändere den Namen.");
             // Erst in einen Zwischenordner, damit nach einem Abbruch kein halbes Spiel in der Liste steht.
             var zwischen = Path.Combine(Wurzel, "~" + name + ".kopie");
             if (Directory.Exists(zwischen)) Directory.Delete(zwischen, true);
@@ -280,7 +290,6 @@ namespace Thea1200Konfigurator
                 for (int i = 0; i < s.Dateien.Count; i++)
                 {
                     // WHDLoad-Archive behalten ihren Namen, denn daran erkennt das Gerät das Spiel.
-                    // Auch einzelne Disketten heißen „-1“: Eine .adf mit gleichnamiger .cfg zeigt OMEGA Carousel nicht bei den Spielen.
                     var n = s.Whd ? Path.GetFileName(s.Dateien[i]) : name + "-" + (i + 1) + ".adf";
                     var ziel = Path.Combine(zwischen, n);
                     File.Copy(s.Dateien[i], ziel);
@@ -289,7 +298,8 @@ namespace Thea1200Konfigurator
                 }
                 var basis = s.Whd ? Path.GetFileNameWithoutExtension(neu[0]) : name;
                 if (s.NeuesBild != null) File.WriteAllBytes(Path.Combine(zwischen, basis + ".jpg"), s.NeuesBild);
-                Directory.CreateDirectory(Ziel);
+                if (!s.Whd && s.Modell != "ohne") Text(CfgNeben(Path.Combine(zwischen, Path.GetFileName(neu[0]))), Konfiguration(s.Modell));
+                Directory.CreateDirectory(Path.GetDirectoryName(ordner));
                 Directory.Move(zwischen, ordner);
                 s.Dateien = neu;
                 s.Name = name;
@@ -298,7 +308,7 @@ namespace Thea1200Konfigurator
                 s.NeuesBild = null;
                 s.Neu = false;
                 s.Eigen = true;
-                if (!s.Whd) SchreibeStart(s, s.Modell == "ohne" ? null : Konfiguration(s.Modell, neu));
+                if (!s.Whd) SchreibePlaylist(s);
             }
             catch
             {
@@ -307,30 +317,43 @@ namespace Thea1200Konfigurator
             }
         }
 
-        /// <summary>
-        /// Pfad ohne Endung für .m3u und .cfg. Beides liegt direkt unter „OMEGA Games“ und nicht im Ordner des Spiels:
-        /// Mit einer .cfg im Ordner zeigt OMEGA Carousel das Spiel ohne Bild und nur mit dem Dateinamen an.
-        /// </summary>
-        public string Start(Spiel s) { return s.Eigen && !s.Whd ? Path.Combine(Ziel, s.Name) : s.Basis; }
-
-        static IEnumerable<string> CfgImOrdner(Spiel s)
+        /// <summary>Gibt es den Namen schon, in der neuen oder der alten Ablage? Der Ordner „eigener“ zählt nicht.</summary>
+        bool Belegt(string name, string eigener)
         {
-            return s.Eigen && !s.Whd ? Directory.GetFiles(Path.GetDirectoryName(s.Dateien[0])).Where(p => Erkennung.Endung(p) == ".cfg") : new string[0];
+            return new[] { Path.Combine(Ziel, name), Path.Combine(Disketten, name) }.Any(o => Directory.Exists(o) && (eigener == null || !Gleich(o, eigener)));
         }
 
-        /// <summary>Die geltende Konfiguration oder null. Bis Version 1.2.0 lag sie im Ordner des Spiels.</summary>
+        /// <summary>Die Playlist liegt direkt unter „OMEGA Games“. Am Gerät wird sie gestartet.</summary>
+        string Playlist(string name) { return Path.Combine(Ziel, name + ".m3u"); }
+
+        /// <summary>Media Access liest und schreibt die Einstellungen neben der ersten Diskette, auch beim Start über eine Playlist.</summary>
+        static string CfgNeben(string diskette) { return Path.ChangeExtension(diskette, ".cfg"); }
+
+        /// <summary>Stellen, an denen ältere Versionen des Programms die .cfg abgelegt haben. Das Gerät beachtet sie dort nicht.</summary>
+        IEnumerable<string> AlteCfg(Spiel s)
+        {
+            var liste = new List<string> { s.Basis + ".cfg" };
+            if (s.Eigen)
+            {
+                liste.Add(Path.Combine(Ziel, s.Name + ".cfg"));
+                liste.AddRange(Directory.GetFiles(Path.GetDirectoryName(s.Dateien[0])).Where(p => Erkennung.Endung(p) == ".cfg" && LiesText(p).StartsWith(Kopf)));
+            }
+            return liste.Where(p => File.Exists(p) && !Gleich(p, CfgNeben(s.Dateien[0]))).Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Die Konfiguration oder null. Die neben der ersten Diskette gilt, sonst eine aus der alten Ablage.</summary>
         public string CfgPfad(Spiel s)
         {
             if (s.Neu) return null;
-            var cfg = Start(s) + ".cfg";
-            return File.Exists(cfg) ? cfg : CfgImOrdner(s).FirstOrDefault();
+            var cfg = CfgNeben(s.Dateien[0]);
+            if (File.Exists(cfg)) return cfg;
+            return s.Whd ? null : AlteCfg(s).FirstOrDefault();
         }
 
-        void SchreibeStart(Spiel s, string cfg)
+        void SchreibePlaylist(Spiel s)
         {
-            var zeilen = s.Dateien.Select(d => s.Name + "/" + Path.GetFileName(d));
-            Schreibe(Start(s) + ".m3u", string.Join("\n", zeilen) + "\n");
-            if (cfg != null) Schreibe(Start(s) + ".cfg", cfg);
+            var zeilen = s.Dateien.Select(d => Unterordner + "/" + s.Name + "/" + Path.GetFileName(d));
+            Ablage.Schreibe(Playlist(s.Name), new UTF8Encoding(false).GetBytes(string.Join("\n", zeilen) + "\n"));
         }
 
         static string LiesText(string pfad)
@@ -340,55 +363,26 @@ namespace Thea1200Konfigurator
             catch (DecoderFallbackException) { return Encoding.GetEncoding(1252).GetString(b); }
         }
 
-        static void Schreibe(string pfad, string t) { Ablage.Schreibe(pfad, new UTF8Encoding(false).GetBytes(t)); }
-
-        /// <summary>Ablage bis Version 1.2.0, bei der OMEGA Carousel kein Bild zeigt.</summary>
-        public static bool Unpassend(Spiel s)
+        /// <summary>Liegt das Spiel noch in der Ablage einer älteren Version oder fehlt seine Playlist?</summary>
+        public bool Unpassend(Spiel s)
         {
-            return CfgImOrdner(s).Any();
+            return s.Eigen && !s.Whd && !s.Neu && (!Gleich(Path.GetDirectoryName(Path.GetDirectoryName(s.Dateien[0])), Disketten)
+                || !File.Exists(Playlist(s.Name)) || !Gleich(CfgPfad(s) ?? CfgNeben(s.Dateien[0]), CfgNeben(s.Dateien[0])));
         }
 
-        /// <summary>Benennt ein Spiel auf dem Stick samt allen zugehörigen Dateien um.</summary>
+        /// <summary>Benennt ein Spiel auf dem Stick samt allen zugehörigen Dateien um. Aus der alten Ablage zieht es dabei in die neue.</summary>
         public void Benenne(Spiel s, string neuerName)
         {
             if (!s.Eigen) throw new IOException("Umbenennen geht nur bei Spielen im Ordner „" + Ordnername + "“.");
             var name = Zielname(s, neuerName);
-            string alt = Path.GetDirectoryName(s.Dateien[0]), ordner = Path.Combine(Ziel, name);
-            bool gleich = alt.Equals(ordner, StringComparison.OrdinalIgnoreCase);
-            if (!gleich && Directory.Exists(ordner)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon.");
-            string cfg = null;
-            var weg = new List<string>();
-            if (!s.Whd)
-            {
-                var basis = Path.Combine(alt, name);
-                var hier = s.Dateien.Select((d, i) => basis + "-" + (i + 1) + ".adf").ToList();
-                var begleiter = new[] { ".jpg", ".png", ".nfo" }.Where(e => File.Exists(s.Basis + e)).ToList();
-                var belegt = hier.Except(s.Dateien, StringComparer.OrdinalIgnoreCase)
-                    .Concat(begleiter.Select(e => basis + e).Where(p => !basis.Equals(s.Basis, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(File.Exists);
-                if (belegt != null) throw new IOException("„" + Path.GetFileName(belegt) + "“ ist im Ordner des Spiels schon vorhanden.");
-                var dort = hier.Select(p => Path.Combine(ordner, Path.GetFileName(p))).ToList();
-
-                if (s.Modell == "eigen")
-                {
-                    // Eigene Einstellungen erhalten und nur die Pfade anpassen.
-                    cfg = LiesText(CfgPfad(s));
-                    for (int i = 0; i < dort.Count; i++) cfg = cfg.Replace(Geraetepfad(s.Dateien[i]), Geraetepfad(dort[i]));
-                }
-                else if (s.Modell != "ohne") cfg = Konfiguration(s.Modell, dort);
-                // Danach überflüssig: die bisherige Playlist und Konfiguration.
-                weg.AddRange(new[] { Start(s) + ".cfg", Start(s) + ".m3u" }.Where(File.Exists));
-                if (Unpassend(s)) weg.AddRange(Directory.GetFiles(alt).Where(p => Erkennung.Endung(p) == ".cfg" || Erkennung.Endung(p) == ".m3u").Select(p => Path.Combine(ordner, Path.GetFileName(p))));
-
-                // Erst alle auf Zwischennamen, damit sich vertauschte Nummern nicht in die Quere kommen.
-                foreach (var d in s.Dateien) File.Move(d, d + ".teil");
-                for (int i = 0; i < hier.Count; i++) File.Move(s.Dateien[i] + ".teil", hier[i]);
-                foreach (var e in begleiter) if (s.Basis != basis) File.Move(s.Basis + e, basis + e);
-                if (s.Bild != null && Path.ChangeExtension(s.Bild, null) == s.Basis) s.Bild = basis + Path.GetExtension(s.Bild);
-                s.Dateien = hier;
-                s.Basis = basis;
-            }
+            string alt = Path.GetDirectoryName(s.Dateien[0]), ordner = Path.Combine(s.Whd ? Ziel : Disketten, name);
+            bool gleich = Gleich(alt, ordner);
+            if (Belegt(name, alt)) throw new IOException("„" + name + "“ gibt es auf dem Stick schon.");
+            if (!s.Whd) BenenneDisketten(s, alt, ordner, name);
+            var altePlaylist = Playlist(s.Name);
             if (alt != ordner)
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(ordner));
                 // Nur Groß-/Kleinschreibung zu ändern geht unter Windows bloß über einen Umweg.
                 if (gleich) { Directory.Move(alt, alt + ".teil"); Directory.Move(alt + ".teil", ordner); }
                 else Directory.Move(alt, ordner);
@@ -398,10 +392,48 @@ namespace Thea1200Konfigurator
             if (s.Bild != null) s.Bild = Path.Combine(ordner, Path.GetFileName(s.Bild));
             s.Name = name;
             if (s.Whd) return;
-            // Gleicher Name in anderer Schreibweise: vorher löschen, sonst behielte Windows die alte.
-            foreach (var p in weg.Where(p => Path.ChangeExtension(p, null).Equals(Start(s), StringComparison.OrdinalIgnoreCase))) File.Delete(p);
-            SchreibeStart(s, cfg);
-            foreach (var p in weg.Where(p => !Path.ChangeExtension(p, null).Equals(Start(s), StringComparison.OrdinalIgnoreCase))) File.Delete(p);
+            // Gleicher Name: vorher löschen, sonst behielte Windows die alte Schreibweise.
+            if (Gleich(altePlaylist, Playlist(name))) File.Delete(altePlaylist);
+            SchreibePlaylist(s);
+            if (!Gleich(altePlaylist, Playlist(name))) File.Delete(altePlaylist);
+        }
+
+        /// <summary>Gibt Disketten, Bild und Konfiguration im bisherigen Ordner ihre neuen Namen und räumt die alte Ablage auf.</summary>
+        void BenenneDisketten(Spiel s, string alt, string ordner, string name)
+        {
+            var basis = Path.Combine(alt, name);
+            var hier = s.Dateien.Select((d, i) => basis + "-" + (i + 1) + ".adf").ToList();
+            var begleiter = new[] { ".jpg", ".png", ".nfo" }.Where(e => File.Exists(s.Basis + e)).ToList();
+            var bisher = CfgPfad(s);
+            var belegt = hier.Except(s.Dateien, StringComparer.OrdinalIgnoreCase)
+                .Concat(begleiter.Select(e => basis + e).Where(p => !Gleich(basis, s.Basis)))
+                .Concat(new[] { CfgNeben(hier[0]) }.Where(p => bisher == null || !Gleich(p, bisher))).FirstOrDefault(File.Exists);
+            if (belegt != null) throw new IOException("„" + Path.GetFileName(belegt) + "“ ist im Ordner des Spiels schon vorhanden.");
+
+            string cfg = null;
+            if (s.Modell == "eigen")
+            {
+                // Eigene und am Gerät geänderte Einstellungen erhalten, nur die Pfade anpassen.
+                cfg = LiesText(bisher);
+                for (int i = 0; i < hier.Count; i++) cfg = cfg.Replace(Geraetepfad(s.Dateien[i]), Geraetepfad(Path.Combine(ordner, Path.GetFileName(hier[i]))));
+            }
+            else if (s.Modell != "ohne") cfg = Konfiguration(s.Modell);
+            // Selbst bearbeitete Dateien an der alten Stelle bleiben liegen, wenn sie nicht gerade übernommen werden.
+            var weg = AlteCfg(s).Where(p => Gleich(p, bisher) || ErkenneModell(LiesText(p), s.Dateien) != null)
+                .Concat(new[] { CfgNeben(s.Dateien[0]) }.Where(p => bisher != null && Gleich(p, bisher)))
+                .Concat(Directory.GetFiles(alt).Where(p => Erkennung.Endung(p) == ".m3u")).ToList();
+
+            // Erst alle auf Zwischennamen, damit sich vertauschte Nummern nicht in die Quere kommen.
+            foreach (var d in s.Dateien) File.Move(d, d + ".teil");
+            for (int i = 0; i < hier.Count; i++) File.Move(s.Dateien[i] + ".teil", hier[i]);
+            foreach (var e in begleiter) if (s.Basis != basis) File.Move(s.Basis + e, basis + e);
+            if (s.Bild != null && Path.ChangeExtension(s.Bild, null) == s.Basis) s.Bild = basis + Path.GetExtension(s.Bild);
+            s.Dateien = hier;
+            s.Basis = basis;
+            var neu = CfgNeben(hier[0]);
+            if (cfg != null) Text(neu + ".teil", cfg);
+            foreach (var p in weg) File.Delete(p);
+            if (cfg != null) File.Move(neu + ".teil", neu);
         }
 
         public void SetzeModell(Spiel s, string modell)
@@ -412,8 +444,11 @@ namespace Thea1200Konfigurator
             s.Modell = modell;
             if (s.Neu) return;
             if (s.Eigen) Benenne(s, s.Name);
-            else if (modell == "ohne") File.Delete(s.Basis + ".cfg");
-            else Text(s.Basis + ".cfg", Konfiguration(modell, s.Dateien));
+            else
+            {
+                if (modell != "ohne") Text(CfgNeben(s.Dateien[0]), Konfiguration(modell));
+                else if (cfg != null) File.Delete(cfg);
+            }
         }
 
         public void SetzeBild(Spiel s, byte[] jpeg)
@@ -426,10 +461,54 @@ namespace Thea1200Konfigurator
 
         static void Text(string pfad, string t) { File.WriteAllText(pfad, t, new UTF8Encoding(false)); }
 
-        public string Konfiguration(string modell, List<string> disketten)
+        /// <summary>Einstellungen für ein Spiel, so geschrieben, wie das Gerät sie selbst speichert.</summary>
+        public static string Konfiguration(string modell)
+        {
+            bool voll = modell == "A1200V", a500 = modell == "A500", a600 = modell == "A600";
+            var z = new List<string> { "amiberry.gfx_auto_height=false", "amiberry.gfx_auto_crop=true", "amiberry.gfx_manual_crop=false",
+                "amiberry.gfx_vertical_offset=0", "amiberry.gfx_manual_crop_height=284", "amiberry.gfx_horizontal_offset=0", "amiberry.gfx_manual_crop_width=752",
+                "gfx_center_vertical=none", "gfx_center_horizontal=none", "gfx_linemode=" + (voll ? "double2" : "none"),
+                "chipmem_size=" + (voll ? 16 : a500 ? 1 : a600 ? 2 : 4), "fastmem_size=" + (modell == "A1200" ? 8 : 0), "z3mem_size=" + (voll ? 32 : 0), "bogomem_size=" + (a500 ? 2 : 0),
+                "blitter_cycle_exact=false", "immediate_blits=false", "waiting_blits=automatic", "fast_copper=" + (voll ? "true" : "false"),
+                // Mit eingeschaltetem JIT meldeten A500-Spiele am Gerät nach jedem Start eine „Software Failure“.
+                "amiberry.force_jit=false", "amiberry.force_fpu_jit=false", "comp_fpu=false", "cachesize=0", "ntsc=false", "amiberry.joyport_hotbutton=" };
+            z.AddRange(Tasten(0, "mousenowheel", "MOUSE0"));
+            z.AddRange(Tasten(1, "djoy", "JOY0"));
+            z.AddRange(new[] { "joyportname2=JOY1", "joyportname3=JOY2", "input.mouse_speed=50", "manhattan.joyport0_is_default=true", "manhattan.joyport1_is_default=true" });
+            // Den Amiga 600 bietet das Gerät nicht als Modell an, deshalb einzeln beschreiben.
+            if (a600) z.AddRange(new[] { "chipset=ecs", "cpu_model=68000", "cpu_24bit_addressing=true", "kickstart_rom_file=/tmp/mnt/usb0/THEA1200/Kickstarts/kick37350.A600" });
+            z.Add("manhattan.amiga_model=" + (a500 ? "A500R130" : a600 ? "" : "A1200R310"));
+            z.Add("manhattan.cpu_speed=" + (voll ? 3 : 0));
+            return string.Join("\n", z) + "\n";
+        }
+
+        /// <summary>Die Gamepad-Belegung, die das Gerät vorgibt.</summary>
+        static IEnumerable<string> Tasten(int port, string art, string geraet)
+        {
+            string joy = "Joy" + (port + 1) + " ", feuer = joy + "Fire/Mouse" + (port + 1) + " Left Button", zwei = joy + "2nd Button/Mouse" + (port + 1) + " Right Button";
+            var tasten = new[] { "dpup", "dpdown", "dpleft", "dpright", "y", "x", "a", "b", "leftshoulder", "rightshoulder", "guide" };
+            var belegt = new[] { joy + "Up", joy + "Down", joy + "Left", joy + "Right", zwei, feuer, feuer, joy + "Up", joy + "Left", joy + "Right", "" };
+            return new[] { "joyport" + port + "mode=" + art, "joyportname" + port + "=" + geraet }
+                .Concat(tasten.Select((n, i) => "joyport" + port + "_amiberry_custom_none_" + n + "=" + belegt[i]))
+                .Concat(tasten.Select(n => "joyport" + port + "_amiberry_custom_hotkey_" + n + "="));
+        }
+
+        /// <summary>Erkennt unveränderte Einstellungen dieses Programms, auch die bis Version 1.2.1. Sonst null.</summary>
+        string ErkenneModell(string text, List<string> disketten)
+        {
+            // Ohne Angabe nimmt das Gerät den Amiga 1200.
+            var t = text.Replace("\r\n", "\n");
+            var mitModell = t.Replace("manhattan.amiga_model=\n", "manhattan.amiga_model=A1200R310\n");
+            return Modelle.FirstOrDefault(m => Konfiguration(m) == t || Konfiguration(m) == mitModell || (m != "A1200V" && AlteKonfiguration(m, disketten) == t));
+        }
+
+        const string Kopf = "; Spiel von Diskettendatei, erstellt mit THE A1200 Konfigurator";
+
+        /// <summary>Der Wortlaut bis Version 1.2.1, nur noch zum Wiedererkennen.</summary>
+        string AlteKonfiguration(string modell, List<string> disketten)
         {
             const string kick = "kickstart_rom_file=/tmp/mnt/usb0/THEA1200/Kickstarts/";
-            var z = new List<string> { "; Spiel von Diskettendatei, erstellt mit THE A1200 Konfigurator" };
+            var z = new List<string> { Kopf };
             if (modell == "A500")
                 z.AddRange(new[] { "manhattan.amiga_model=A500R130", kick + "kick34005.A500", "chipmem_size=1", "bogomem_size=2" });
             else if (modell == "A600")
